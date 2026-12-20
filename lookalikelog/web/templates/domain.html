@@ -74,7 +74,7 @@
   <dl>
     <dt>Confirm phishing</dt><dd>The page impersonates the brand to take logins, codes, card or identity details. Reports are drafted and the domain is blocklisted.</dd>
     <dt>False positive</dt><dd>The name matched a brand, but the site has nothing to do with it (a real business, a different meaning of the word).</dd>
-    <dt>Benign / parked</dt><dd>A parked, empty or for-sale page that is not phishing today. It stays watched and comes back if it changes.</dd>
+    <dt>Benign / parked</dt><dd>A parked, empty or for-sale page that is not phishing today. Page and DNS checks stop, so it only comes back if you reopen it.</dd>
     <dt>Reopen</dt><dd>Puts a decided domain back in the review queue.</dd>
   </dl>
 </details>
@@ -133,7 +133,7 @@
       {% if d.rdap_status %}{% call ui.kv_item("RDAP status") %}{{ d.rdap_status | join(', ') }}{% endcall %}{% endif %}
       {% if d.takedown_at %}{% call ui.kv_item("Taken down") %}{{ d.takedown_at | utc }} ({{ d.takedown_signal }}){% endcall %}
       {% elif d.enrich_state and d.enrich_state.pending %}{% call ui.kv_item("Taken down") %}possible takedown, confirming on next check{% endcall %}{% endif %}
-      {% call ui.kv_item("Next check") %}{% if d.next_check_at %}{{ d.next_check_at | utc }}{% else %}none planned{% endif %}{% if d.watch_until %}, watched until <span class="nowrap">{{ d.watch_until | utc('%Y-%m-%d') }}</span>{% endif %}{% endcall %}
+      {% call ui.kv_item("Next check") %}{% if d.status in ('false_positive', 'benign') %}none, checks stop after this decision{% else %}{% if d.next_check_at %}{{ d.next_check_at | utc }}{% else %}none planned{% endif %}{% if d.watch_until %}, watched until <span class="nowrap">{{ d.watch_until | utc('%Y-%m-%d') }}</span>{% endif %}{% endif %}{% endcall %}
       {% if unknown %}{% call ui.kv_item("Not known yet") %}<span class="muted">{{ unknown | join(', ') }}</span>{% endcall %}{% endif %}
     {% endcall %}
     {% endcall %}

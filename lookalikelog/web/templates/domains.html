@@ -36,7 +36,7 @@
       ("open", "Open", ("Undecided, " ~ f.tier ~ " tier") if f.tier in tiers else "Undecided, every tier"),
       ("confirmed", "Confirmed phishing", "Reported and blocklisted"),
       ("false_positive", "False positive", "Not about the brand"),
-      ("benign", "Benign or parked", "Still watched")] %}
+      ("benign", "Benign or parked", "Harmless or for sale")] %}
   {%- set s = (status_series or {}).get(key) or [] %}
   {%- set on = f.status == key %}
   {%- if key == "open" %}

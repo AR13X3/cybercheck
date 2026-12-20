@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl
 import pytest
 from fastapi.testclient import TestClient
 
-from lookalikelog import blocklist, db
+from lookalikelog import blocklist, db, enrich
 from lookalikelog.liveness import LIVE_SQL
 from lookalikelog.scoring import default_watchlist
 from lookalikelog.web import app as app_mod
@@ -1056,6 +1056,24 @@ def test_ai_explanation_is_not_hidden_by_a_failed_check(canned):
     for path in ("/domain/5", "/review/evidence/5"):
         t = c.get(path).text
         assert "Newer check failed" in t and "Older check failed" not in t and "one-time code" not in t, path
+
+
+def test_no_page_says_that_a_benign_domain_stays_watched(canned):
+    """The DNS checks and the page fetches skip a domain marked benign or false positive, and only a person reopens it."""
+    from lookalikelog.jobs import fetch
+    assert "status NOT IN ('false_positive', 'benign')" in " ".join(enrich.DUE_SQL.split())
+    assert "d.status IN ('open', 'confirmed')" in " ".join(fetch.DUE_SQL.split())
+    c = TestClient(app_mod.app, base_url=LOCAL)
+    soon = dict(next_check_at=NOW + timedelta(hours=1), watch_until=NOW + timedelta(days=14))
+    for status in ("benign", "false_positive"):
+        canned["domain"] = domain(5, status=status, status_changed_at=NOW, **soon)
+        said = facts(c.get("/domain/5").text)
+        assert said["Benign / parked"].endswith("Page and DNS checks stop, so it only comes back if you reopen it.")
+        assert said["Next check"] == "none, checks stop after this decision", status
+    canned["domain"] = domain(5, **soon)
+    assert facts(c.get("/domain/5").text)["Next check"] == "2026-11-16 15:30 UTC, watched until 2026-11-30"
+    for f in TEMPLATES.glob("*.html"):
+        assert not re.search(r"still watched|stays? watched", f.read_text(encoding="utf-8"), re.I), f.name
 
 
 def test_domain_page_layout(canned):
