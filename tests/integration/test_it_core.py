@@ -904,6 +904,38 @@ def test_enrich_takedown_by_rdap_hold_is_immediate(clean, monkeypatch):
     assert events(did, "taken_down")[0]["detail"]["hours_from_reported"] is not None
 
 
+def test_a_live_page_whose_name_is_gone_is_not_live_and_keeps_the_fetchers_record(clean, monkeypatch):
+    """The fetcher does not visit a name that is gone, so live_state stays 'live'. Readers see that the page is not
+    (liveness.is_live) from the first check on; the column itself stays, so the takedown is an nxdomain, not http_gone."""
+    from cybercheck.liveness import current_state, is_live
+    net = Net(monkeypatch)
+    did = store_sync("telstra-billing.top")
+    q("UPDATE domains SET ai_verdict = 'phishing', ai_confidence = 0.95, live_state = 'live', "
+      "first_live_at = now() - interval '1 day', last_live_at = now() - interval '1 hour' WHERE id = %s", (did,))
+    net.resolves("telstra-billing.top", "104.16.4.4")
+    net.asn("104.16.4.4")
+    ctx = new_ctx()
+
+    def check() -> dict:
+        make_due("telstra-billing.top")
+        assert enrich_run(ctx)["checked"] == 1
+        return dom("telstra-billing.top")
+    assert is_live(check())
+    net.nxdomain("telstra-billing.top")
+    d = check()
+    assert d["takedown_at"] is None and d["live_state"] == "live" and not is_live(d) and current_state(d) == "no_dns"
+    # it was a blip: live again, with nothing to undo
+    net.resolves("telstra-billing.top", "104.16.4.4")
+    d = check()
+    assert is_live(d) and "pending" not in {k for k, v in d["enrich_state"].items() if v}
+    net.nxdomain("telstra-billing.top")
+    t = db_now()
+    check()
+    d = check()
+    assert d["takedown_signal"] == "nxdomain" and t <= d["takedown_at"] <= t + timedelta(seconds=30)
+    assert d["live_state"] == "live" and not is_live(d) and events(did, "page_down") == []
+
+
 def test_enrich_takedown_by_page_gone_uses_the_fetchers_time(clean, monkeypatch):
     net = Net(monkeypatch)
     did = store_sync("telstra-billing.top")

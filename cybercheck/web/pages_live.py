@@ -28,6 +28,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .. import db
+from ..liveness import LIVE_COLS, LIVE_SQL, current_state, is_live
 from .common import clean_param, compact, refresh_status
 
 log = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ TERRAIN_TTL_S = 20.0
 PRESETS = {
     "live-phishing": (
         "Live phishing pages",
-        "ai_verdict = 'phishing' AND live_state = 'live' AND status NOT IN ('false_positive', 'benign')",
+        f"ai_verdict = 'phishing' AND {LIVE_SQL} AND status NOT IN ('false_positive', 'benign')",
         "last_live_at DESC NULLS LAST, id DESC",
         "an AI phishing verdict and the page was live at the last check"),
     "confirmed-week": (
@@ -105,7 +106,7 @@ SELECT
   (SELECT count(*) FROM domains WHERE status = 'open' AND tier = 'high') AS open_high,
   (SELECT count(*) FROM domains) AS total,
   (SELECT count(*) FROM domains WHERE status = 'confirmed') AS confirmed,
-  (SELECT count(*) FROM domains WHERE live_state = 'live') AS live,
+  (SELECT count(*) FROM domains WHERE {LIVE_SQL}) AS live,
   (SELECT count(*) FROM domains WHERE {PRESETS['live-phishing'][1]}) AS live_phishing,
   (SELECT count(*) FROM domains WHERE {PRESETS['confirmed-week'][1]}) AS confirmed_week,
   (SELECT count(*) FROM domains WHERE {PRESETS['taken-down'][1]}) AS taken_down,
@@ -141,9 +142,9 @@ SELECT COALESCE(ai_verdict, 'none') AS verdict, count(*) AS n FROM domains
 WHERE first_seen > now() - make_interval(hours => %s) AND tier IN ('review', 'high')
 GROUP BY 1
 """
-MINUTE_SQL = """
+MINUTE_SQL = f"""
 SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, tier, score, final_score, status,
-       ai_verdict, live_state, first_seen
+       ai_verdict, {LIVE_COLS}, first_seen
 FROM domains WHERE first_seen >= %s AND first_seen < %s
 ORDER BY COALESCE(final_score, score) DESC, id DESC LIMIT %s
 """
@@ -167,14 +168,14 @@ FROM ingest_stats WHERE minute >= %(start)s AND minute < %(end)s
 GROUP BY 1
 """
 # notable domains to pin on the terrain: taken down, confirmed, AI phishing or suspicious, or live and not judged
-TERRAIN_MARKS_SQL = """
+TERRAIN_MARKS_SQL = f"""
 SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, tier, score, final_score, status,
-       ai_verdict, ai_confidence, live_state, first_seen, takedown_at
+       ai_verdict, ai_confidence, {LIVE_COLS}, first_seen
 FROM domains
 WHERE first_seen >= %(start)s AND first_seen < %(end)s AND status NOT IN ('false_positive', 'benign')
   AND (takedown_at IS NOT NULL OR status = 'confirmed' OR ai_verdict IN ('phishing', 'suspicious')
-       OR (live_state = 'live' AND (ai_verdict IS NULL OR ai_verdict = 'error')))
-ORDER BY CASE WHEN ai_verdict = 'phishing' AND live_state = 'live' THEN 0 WHEN status = 'confirmed' THEN 1
+       OR ({LIVE_SQL} AND (ai_verdict IS NULL OR ai_verdict = 'error')))
+ORDER BY CASE WHEN ai_verdict = 'phishing' AND {LIVE_SQL} THEN 0 WHEN status = 'confirmed' THEN 1
               WHEN ai_verdict = 'phishing' THEN 2 WHEN takedown_at IS NOT NULL THEN 3
               WHEN ai_verdict = 'suspicious' THEN 4 ELSE 5 END,
          COALESCE(final_score, score) DESC, id DESC
@@ -371,9 +372,11 @@ def _n(v) -> int:
 
 
 def mark_kind(m: dict) -> tuple[str, str]:
-    """(badge kind, short label) of a notable domain. Taken down wins, then confirmed, then the AI verdict."""
-    live = ", page live" if m.get("live_state") == "live" else ""
-    if m.get("takedown_at"):
+    """(badge kind, short label) of a notable domain. Taken down wins (unless the page was seen live again since),
+    then confirmed, then the AI verdict."""
+    up = is_live(m)
+    live = ", page live" if up else ""
+    if m.get("takedown_at") and not up:
         return "protected", "taken down"
     if m.get("status") == "confirmed":
         return "danger", "confirmed phishing" + live
@@ -782,9 +785,10 @@ LIST_TEMPLATE = """{% extends "base.html" %}
     <td class="card-title">{{ ui.dom(host, r.unicode_domain, "/domain/" ~ r.id) }}</td>
     <td class="ll-brand">{{ r.brand_id or "-" }}</td>
     <td class="ll-checks">
-      {%- if (r.live_state and r.live_state != "unknown") or r.ai_verdict or (r.status and r.status != "open") -%}
+      {%- set state = r | current_state -%}
+      {%- if (state and state != "unknown") or r.ai_verdict or (r.status and r.status != "open") -%}
       <span class="ll-pills">
-        {%- if r.live_state and r.live_state != "unknown" %}{{ ui.live_pill(r.live_state) }}{% endif -%}
+        {%- if state and state != "unknown" %}{{ ui.live_pill(state) }}{% endif -%}
         {%- if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif -%}
         {%- if r.status and r.status != "open" %}{{ ui.status_pill(r.status) }}{% endif -%}
       </span>
@@ -848,7 +852,7 @@ async def api_minute(at: str = ""):
              "registered_domain": r.get("registered_domain"), "unicode_domain": r.get("unicode_domain"),
              "brand_id": r.get("brand_id"), "tier": r.get("tier"), "score": r.get("score"),
              "final_score": r.get("final_score"), "status": r.get("status"), "ai_verdict": r.get("ai_verdict"),
-             "live_state": r.get("live_state"), "first_seen": _jsonable(r.get("first_seen"))} for r in rows]
+             "live_state": current_state(r), "first_seen": _jsonable(r.get("first_seen"))} for r in rows]
     return JSONResponse({"t": iso_minute(minute), "certs": int((certs or {}).get("certs") or 0),
                          "total": int((total or {}).get("n") or 0), "hits": hits,
                          "list": f"/live/list?at={iso_minute(minute)}"}, headers={"Cache-Control": "no-store"})

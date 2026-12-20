@@ -67,7 +67,7 @@ REPORT_COLS = """r.id, r.domain_id, r.channel, r.kind, r.status, r.auto, r.creat
        r.payload, r.response, r.error, r.external_id, r.attempts, r.next_attempt_at, r.last_attempt_at,
        r.reviewed_by, r.reviewed_at, r.sent_via, r.sent_by, r.checked_at,
        d.registered_domain, d.unicode_domain, d.brand_id, d.status AS domain_status, d.final_score,
-       d.takedown_at, d.live_state"""
+       d.takedown_at, d.live_state, d.last_live_at, d.dns_state"""
 
 SUMMARY_SQL = """
 SELECT count(*) FILTER (WHERE status = 'pending_review' AND kind = 'email') AS drafts,

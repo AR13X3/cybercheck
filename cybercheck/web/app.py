@@ -14,6 +14,7 @@ from starlette.datastructures import Headers
 
 from .. import db
 from ..config import settings
+from ..liveness import LIVE_COLS, LIVE_SQL, current_state
 from .common import (STATIC_DIR, StatusLineMiddleware, clean_note, clean_param, fetchall, fetchone, host_allowed,
                      host_rejected_message, refresh_status, same_origin, templates)
 
@@ -67,7 +68,7 @@ NAV = templates.env.globals["nav"]
 
 
 async def overview_stats() -> dict:
-    s = await fetchone("""
+    s = await fetchone(f"""
         SELECT
           (SELECT COALESCE(sum(certs),0) FROM ingest_stats WHERE minute > now() - interval '5 minutes') AS certs_5m,
           (SELECT COALESCE(sum(hostnames),0) FROM ingest_stats WHERE minute > now() - interval '5 minutes') AS hosts_5m,
@@ -77,7 +78,7 @@ async def overview_stats() -> dict:
           (SELECT count(*) FROM domains WHERE status = 'open' AND tier IN ('review','high')) AS open_review,
           (SELECT count(*) FROM domains) AS total,
           (SELECT count(*) FROM domains WHERE status = 'confirmed') AS confirmed,
-          (SELECT count(*) FROM domains WHERE live_state = 'live') AS live,
+          (SELECT count(*) FROM domains WHERE {LIVE_SQL}) AS live,
           (SELECT max(first_seen) FROM domains) AS last_hit,
           (SELECT updated_at FROM kv WHERE key = 'ingest:heartbeat') AS heartbeat
     """)
@@ -91,14 +92,20 @@ async def overview(request: Request):
     return templates.TemplateResponse(request, "overview.html", {"stats": stats, "rows": rows})
 
 
+def _recent_row(r: dict) -> dict:
+    """One row of /api/recent: live_state as it stands now, without the columns read only to work that out."""
+    out = {k: v for k, v in r.items() if k not in ("last_live_at", "dns_state", "takedown_at")}
+    return {**out, "live_state": current_state(r), "first_seen": r["first_seen"].isoformat()}
+
+
 @app.get("/api/recent")
 async def api_recent(after_id: int = 0):
     rows = await fetchall(
         "SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, score, tier, status, "
-        "first_seen, issuer, live_state, ai_verdict, final_score FROM domains WHERE id > %s ORDER BY id DESC LIMIT 100",
+        f"first_seen, issuer, {LIVE_COLS}, ai_verdict, final_score FROM domains WHERE id > %s ORDER BY id DESC LIMIT 100",
         (after_id,))
     stats = await overview_stats()
-    return JSONResponse({"rows": [{**r, "first_seen": r["first_seen"].isoformat()} for r in rows],
+    return JSONResponse({"rows": [_recent_row(r) for r in rows],
                          "stats": {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in stats.items()}})
 
 
@@ -142,9 +149,9 @@ def review_query(tier: str = "", brand: str = "", live: str = "", ai: str = "", 
     if brand:
         where.append("brand_id = %s"); params.append(brand)
     if live == "yes":
-        where.append("live_state = 'live'")
+        where.append(LIVE_SQL)
     elif live == "no":
-        where.append("live_state <> 'live'")
+        where.append(f"NOT {LIVE_SQL}")
     if ai == "none":
         where.append("ai_verdict IS NULL")
     elif ai:
@@ -264,11 +271,11 @@ async def review(request: Request, tier: str = "", brand: str = "", live: str = 
     where, params, f = review_query(tier, brand, live, ai, sort)
     rows = await fetchall(
         "SELECT id, registered_domain, unicode_domain, hostnames, brand_id, score, tier, final_score, status, "
-        f"live_state, ai_verdict, ai_confidence, first_seen FROM domains WHERE {where} "
+        f"{LIVE_COLS}, ai_verdict, ai_confidence, first_seen FROM domains WHERE {where} "
         f"ORDER BY {QUEUE_SORTS[f['sort']]} LIMIT {REVIEW_LIMIT}", params)
     counts = await fetchone(
         f"SELECT count(*) AS n, count(*) FILTER (WHERE tier = 'high') AS high, "
-        "count(*) FILTER (WHERE live_state = 'live') AS live, "
+        f"count(*) FILTER (WHERE {LIVE_SQL}) AS live, "
         f"count(*) FILTER (WHERE ai_verdict = 'phishing') AS ai_phish FROM domains WHERE {where}", params)
     brands = await fetchall(f"SELECT brand_id, count(*) AS n FROM domains WHERE {QUEUE_WHERE} "
                             "AND brand_id IS NOT NULL GROUP BY brand_id ORDER BY n DESC, brand_id")

@@ -346,7 +346,8 @@ def test_blocklist_page_shows_why_each_domain_is_listed(monkeypatch, tmp_path):
     (tmp_path / "hosts.txt").write_text("0.0.0.0 x.top\n")
     listed = [{"id": 7, "registered_domain": "commbank-login.top", "unicode_domain": None, "brand_id": "commbank",
                "status": "confirmed", "final_score": None, "ai_verdict": None, "ai_confidence": None,
-               "live_state": "live", "blocklist_listed_at": NOW - timedelta(days=3),
+               "live_state": "live", "last_live_at": NOW, "dns_state": "resolves", "takedown_at": None,
+               "blocklist_listed_at": NOW - timedelta(days=3),
                "blocklist_expires_at": NOW + timedelta(days=3)},
               {"id": 8, "registered_domain": XSS + ".top", "unicode_domain": None, "brand_id": "anz",
                "status": "open", "final_score": 93, "ai_verdict": "phishing", "ai_confidence": 0.92,
@@ -829,13 +830,15 @@ def test_a_long_takedown_league_gets_its_answer_in_one_line(monkeypatch):
 
 def test_still_up_says_the_dns_state_when_it_is_news(monkeypatch):
     base = {"unicode_domain": None, "hostname": None, "brand_id": None, "registrar": None, "asn": None, "as_name": None,
-            "first_seen": NOW, "reported_at": None, "last_live_at": None, "enriched_at": None, "age_h": 5.0, "reported_h": None}
+            "first_seen": NOW, "reported_at": None, "last_live_at": NOW, "enriched_at": None, "age_h": 5.0, "reported_h": None}
     rows = [{**base, "id": 1, "registered_domain": "a.example", "dns_state": "resolves", "live_state": "live"},
             {**base, "id": 2, "registered_domain": "b.example", "dns_state": "no_address", "live_state": "live"},
             {**base, "id": 3, "registered_domain": "c.example", "dns_state": "resolves", "live_state": "down"},
-            {**base, "id": 4, "registered_domain": "d.example", "dns_state": None, "live_state": None}]
+            {**base, "id": 4, "registered_domain": "d.example", "dns_state": None, "live_state": None},
+            {**base, "id": 5, "registered_domain": "e.example", "dns_state": "nxdomain", "live_state": "live"}]
     still = section(_takedown_client(monkeypatch, still_up=rows).get("/takedown").text, "still-up")
-    cells = [still.split(f'<tr data-href="/domain/{i}">')[1].split("</tr>")[0] for i in (1, 2, 3, 4)]
+    cells = [still.split(f'<tr data-href="/domain/{i}">')[1].split("</tr>")[0] for i in (1, 2, 3, 4, 5)]
     assert "DNS" not in cells[0] and "DNS no address" in cells[1] and "DNS resolves" in cells[2]
     assert "DNS unknown" in cells[3] and "not checked" in cells[3]
+    assert "no DNS</span>" in cells[4] and "nxdomain" not in cells[4] and ">live<" not in cells[4]     # was live, name gone: said once
     assert "registrar unknown" in cells[0] and "network unknown" in cells[0] and "ops-mark" not in still   # five hours: not old

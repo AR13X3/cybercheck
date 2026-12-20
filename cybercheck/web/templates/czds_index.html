@@ -111,7 +111,8 @@
       <td class="muted">{{ r.brand_id or '' }}</td>
       <td class="ops-checks ops-calm">
         {%- if r.dns_state and r.dns_state != 'unknown' %}<span class="muted">DNS {{ r.dns_state | replace('_', ' ') }}</span>{% endif %}
-        {%- if r.live_state and r.live_state != 'unknown' %} {{ ui.live_pill(r.live_state) }}{% endif %}
+        {%- set state = r | current_state %}
+        {%- if state and state != 'unknown' %} {{ ui.live_pill(state) }}{% endif %}
         {%- if r.ai_verdict %} {{ ui.verdict_pill(r.ai_verdict) }}{% endif %}</td>
       <td class="ops-calm">{{ ui.status_pill(r.status) }}</td>
     </tr>

@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import db
 from ..config import settings
+from ..liveness import current_state
 
 HERE = Path(__file__).resolve().parent
 _log = logging.getLogger(__name__)
@@ -74,6 +75,9 @@ def _utc(ts, fmt: str = "%Y-%m-%d %H:%M UTC") -> str:
 templates.env.filters["ago"] = _ago
 templates.env.filters["iso"] = _iso
 templates.env.filters["utc"] = _utc
+# A row's page state as it stands now ("{{ ui.live_pill(r | current_state) }}"): never r.live_state on its own, which
+# stays 'live' when the name is gone. The row needs liveness.LIVE_COLS.
+templates.env.filters["current_state"] = current_state
 templates.env.globals["now"] = lambda: datetime.now(timezone.utc)
 # Nav entries: (path, label). Module pages append to this list in their register().
 templates.env.globals["nav"] = [("/", "Overview"), ("/review", "Review"), ("/domains", "All domains")]

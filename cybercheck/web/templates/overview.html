@@ -29,7 +29,7 @@
   <span class="fl-host">{{ ui.dom(host, r.unicode_domain, "/domain/" ~ r.id) }}</span>
   <span class="fl-info"><span class="fl-brand{{ ' is-none' if not r.brand_id }}">{{ r.brand_id or 'no brand' }}</span>
     <span class="fl-meta">
-    {%- if r.live_state == 'live' %}{{ ui.live_pill('live') }}{% endif %}
+    {%- if r | current_state == 'live' %}{{ ui.live_pill('live') }}{% endif %}
     {%- if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}
     {%- if r.status and r.status != 'open' %}{{ ui.status_pill(r.status) }}{% endif -%}
     </span></span>

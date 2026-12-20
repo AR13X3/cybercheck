@@ -273,7 +273,7 @@ A pill is a small grey chip with a word; only its glyph carries the tone.
 | `tier_pill(tier)` | high ▲ (orange), review ◆, watch ○ (plain muted text) |
 | `status_pill(status)` | open ○ (outline), confirmed phishing ✕ (orange), false positive ✓, benign ✓ |
 | `verdict_pill(verdict, confidence=None)` | "AI phishing 97%" ■ (orange), suspicious ▲, benign ✓, parked –, error !; without a verdict, muted text |
-| `live_pill(state)` | live ● (orange), down ○, blocked ▲, not checked ? |
+| `live_pill(state)` | live ● (orange), down ○, no DNS ○, blocked ▲, not checked ?. Pass `r \| current_state`, never `r.live_state`: that stays `live` when the name is gone (cybercheck/liveness.py) |
 | `health_pill(state, text=None)` | ok, warn, down, off, unknown |
 | `pill(text, tone="muted", glyph=None, title=None)` | tones `teal green amber red violet muted outline` |
 
@@ -492,7 +492,8 @@ has a small orange mark instead. Under a tier filter there is neither.
 
 - Without a screenshot there is no empty box: what the name scored for stands in its place, open.
 - Page is `live`, `down`, `no DNS` or `blocked` once the fetcher has an answer. A page that was live and whose name is
-  gone since is `does not resolve, was live before`. Without an answer it says what is known:
+  gone since is `does not resolve, was live before`; one taken down while its name still resolves is `taken down, was
+  live before`. Without an answer it says what is known:
   `not looked up yet`, `lookup failed`, `does not resolve`, `not visited yet`, `fetch failed` or `loaded`. It never says
   "not checked".
 - A decided domain says who decided what and when, above the note. It offers Reopen and the other decisions, and the

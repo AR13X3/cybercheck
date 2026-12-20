@@ -72,6 +72,12 @@ Who writes which columns:
 | `reported_at` | reporting |
 | `blocklisted`, `blocklist_expires_at` | blocklist |
 
+`live_state` is what the fetcher saw on its last visit, and it visits only names that resolve and have no takedown: a page
+that was live keeps `live` for good once its name is gone. Never count, filter or show it on its own. `cybercheck/liveness.py`
+has the rule, the same one the blocklist uses: `LIVE_SQL` in a query, `is_live(row)` and `current_state(row)` for a row
+(`r | current_state` in a template). A name that is gone (`nxdomain`) or a takedown after the last live check is not live.
+The column is not corrected, because enrich reads `down` as a takedown signal (`http_gone`).
+
 Tiers from the domain-name score: `watch` 40-59, `review` 60-74, `high` 75+. Re-check window:
 `watch_until` = last certificate + 14 days. `domain_events.kind` values in use: `first_seen`, `status`,
 plus module events (`dns_resolves`, `nxdomain`, `went_live`, `page_down`, `ai_verdict`, `reported`,

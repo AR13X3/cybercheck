@@ -60,6 +60,7 @@ from pathlib import Path
 
 from . import db
 from .config import settings
+from .liveness import is_live
 
 log = logging.getLogger("cybercheck.blocklist")
 
@@ -294,14 +295,6 @@ def scope(row: dict, watchlist) -> Scope:
 
 def _day(ts: datetime) -> datetime:
     return ts.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-
-
-def is_live(row: dict) -> bool:
-    """The fetcher saw it live and nothing since says it is gone."""
-    takedown, last_live = row.get("takedown_at"), row.get("last_live_at")
-    if row.get("live_state") != "live" or row.get("dns_state") == "nxdomain" or last_live is None:
-        return False
-    return not (takedown and takedown >= last_live)
 
 
 def expiry(row: dict, listed_at: datetime, now: datetime, days: int) -> datetime:

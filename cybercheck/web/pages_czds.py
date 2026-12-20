@@ -39,7 +39,8 @@ LIMIT 60
 # zone diff showed as newly delegated (czds_new_delegation events), last 30 days.
 HITS_SQL = """
 SELECT d.id, d.registered_domain, d.unicode_domain, d.hostnames, d.brand_id, d.score, d.tier, d.status,
-       d.first_seen, d.live_state, d.dns_state, d.ai_verdict, d.final_score, d.source, e.at AS czds_at
+       d.first_seen, d.live_state, d.last_live_at, d.dns_state, d.takedown_at, d.ai_verdict, d.final_score, d.source,
+       e.at AS czds_at
 FROM (
     SELECT domain_id, max(at) AS at
     FROM domain_events

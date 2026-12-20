@@ -167,7 +167,7 @@
         <div><dt>Decision</dt><dd>{{ ui.status_pill(r.domain_status) }}</dd></div>
         <div><dt>AI verdict</dt><dd>{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}</dd></div>
         <div><dt>Combined score</dt><dd>{{ r.final_score if r.final_score is not none else '-' }}</dd></div>
-        <div><dt>Site</dt><dd>{% if r.takedown_at %}{{ ui.pill("taken down", "green", "✓") }} <span class="muted">{{ ui.ago(r.takedown_at) }}</span>{% else %}{{ ui.live_pill(r.live_state) }}{% endif %}</dd></div>
+        <div><dt>Site</dt><dd>{% set state = r | current_state %}{% if r.takedown_at and state != 'live' %}{{ ui.pill("taken down", "green", "✓") }} <span class="muted">{{ ui.ago(r.takedown_at) }}</span>{% else %}{{ ui.live_pill(state) }}{% endif %}</dd></div>
         {% if ev.brand %}<div><dt>Brand</dt><dd>{{ ev.brand }}</dd></div>{% endif %}
         {% if ev.asks_for %}<div><dt>Page asks for</dt><dd>{{ ev.asks_for | join(", ") }}{% if ev.form_posts_elsewhere %} (the form posts to another site){% endif %}</dd></div>{% endif %}
         {% if ev.registrar %}<div><dt>Registrar</dt><dd>{{ ev.registrar }}</dd></div>{% endif %}

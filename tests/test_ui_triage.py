@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from cybercheck import blocklist, db
+from cybercheck.liveness import LIVE_SQL
 from cybercheck.scoring import default_watchlist
 from cybercheck.web import app as app_mod
 from cybercheck.web import common
@@ -172,10 +173,10 @@ def test_review_query_cleans_every_filter():
     assert where == app_mod.QUEUE_WHERE and params == [] and f == {"tier": "", "brand": "", "live": "", "ai": "",
                                                                      "sort": "priority"}
     where, params, f = app_mod.review_query("high", " commbank\x00 ", "yes", "phishing", "score")
-    assert "tier = %s" in where and "brand_id = %s" in where and "live_state = 'live'" in where
+    assert "tier = %s" in where and "brand_id = %s" in where and f"AND {LIVE_SQL}" in where
     assert "ai_verdict = %s" in where and params == ["high", "commbank", "phishing"] and f["sort"] == "score"
     where, params, f = app_mod.review_query("watch", "", "no", "none", "bogus")     # watch is never in the queue
-    assert "tier = %s" not in where and "live_state <> 'live'" in where and "ai_verdict IS NULL" in where
+    assert "tier = %s" not in where and f"AND NOT {LIVE_SQL}" in where and "ai_verdict IS NULL" in where
     assert params == [] and f == {"tier": "", "brand": "", "live": "no", "ai": "none", "sort": "priority"}
     _, params, f = app_mod.review_query(ai="'; DROP TABLE domains; --", live="maybe")
     assert params == [] and f["ai"] == "" and f["live"] == ""
@@ -929,7 +930,7 @@ def test_review_page_with_a_queue(canned):
     assert 'id="evidence" data-domain-id="5"' in t and "Copies NetBank" in t and "one-time code" not in t
     assert 'value="commbank" selected' in t and 'value="yes" selected' in t and 'value="score" selected' in t
     queue_sql, params = next((s, p) for s, p in canned["seen"] if s.startswith("SELECT id, registered_domain"))
-    assert "brand_id = %s" in queue_sql and "live_state = 'live'" in queue_sql and params == ("commbank",)
+    assert "brand_id = %s" in queue_sql and LIVE_SQL in queue_sql and params == ("commbank",)
     assert queue_sql.endswith("ORDER BY " + app_mod.QUEUE_SORTS["score"] + " LIMIT 300")
     # without a filter there is nothing to add: the chip and the numbers say it
     t = c.get("/review").text

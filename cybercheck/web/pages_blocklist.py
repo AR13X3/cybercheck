@@ -7,6 +7,7 @@ from fastapi import Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .. import blocklist, db
+from ..liveness import LIVE_COLS
 from .common import clean_note, fetchall, fetchone, reviewer, same_origin
 
 MESSAGES = {
@@ -37,8 +38,8 @@ SELECT count(*) FILTER (WHERE blocklisted) AS listed,
        count(*) FILTER (WHERE blocklisted AND blocklist_expires_at < now() + interval '7 days') AS expiring
 FROM domains WHERE blocklisted OR blocklist_excluded
 """
-LISTED_SQL = """
-SELECT id, registered_domain, unicode_domain, brand_id, status, final_score, ai_verdict, ai_confidence, live_state,
+LISTED_SQL = f"""
+SELECT id, registered_domain, unicode_domain, brand_id, status, final_score, ai_verdict, ai_confidence, {LIVE_COLS},
        blocklist_listed_at, blocklist_expires_at
 FROM domains WHERE blocklisted
 ORDER BY blocklist_listed_at DESC NULLS LAST, registered_domain LIMIT %s

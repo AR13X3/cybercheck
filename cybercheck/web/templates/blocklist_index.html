@@ -52,7 +52,7 @@
         {%- endif %}</td>
       <td class="nowrap" data-label="Listed">{{ ui.ago(r.blocklist_listed_at) }}</td>
       <td class="nowrap" data-label="Expires">{% if r.blocklist_expires_at %}{% if r.expires_soon %}{{ ops.mark("▲", "red") }}{% endif %}{{ r.blocklist_expires_at | utc('%Y-%m-%d') }}{% if r.expires_soon %} <span class="ops-d">unless still live</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
-      <td class="ops-calm">{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% else %}<span class="muted">not checked</span>{% endif %}</td>
+      <td class="ops-calm">{% set state = r | current_state %}{% if state and state != 'unknown' %}{{ ui.live_pill(state) }}{% else %}<span class="muted">not checked</span>{% endif %}</td>
       <td class="actions">
         <details class="ops-remove">
           <summary class="btn btn--sm btn--quiet">Remove</summary>

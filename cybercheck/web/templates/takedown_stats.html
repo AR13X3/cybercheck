@@ -139,9 +139,9 @@
       <td class="muted">{{ r.brand_id or '' }}</td>
       <td class="num nowrap" data-label="Up for"{% if r.age_tone %} title="{{ 'up for more than 7 days' if r.age_tone == 'red' else 'up for more than 3 days' }}"{% endif %}>{% if r.age_tone %}{{ ops.mark('■' if r.age_tone == 'red' else '▲', r.age_tone) }}{% endif %}{{ r.age_s }}</td>
       <td class="num nowrap" data-label="Since report">{% if r.reported_at %}{{ r.reported_s }}{% else %}<span class="muted">not reported</span>{% endif %}</td>
-      <td class="nowrap ops-calm">{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% else %}<span class="muted">not checked</span>{% endif %}
-        {#- a live page resolves: the DNS state is news only when one of the two is not so -#}
-        {%- if r.live_state != 'live' or r.dns_state != 'resolves' %} <span class="ops-d">DNS {{ (r.dns_state or 'unknown') | replace('_', ' ') }}</span>{% endif %}</td>
+      <td class="nowrap ops-calm">{% set state = r | current_state %}{% if state and state != 'unknown' %}{{ ui.live_pill(state) }}{% else %}<span class="muted">not checked</span>{% endif %}
+        {#- a live page resolves: the DNS state is news only when one of the two is not so, and "no DNS" has said it -#}
+        {%- if state != 'no_dns' and (state != 'live' or r.dns_state != 'resolves') %} <span class="ops-d">DNS {{ (r.dns_state or 'unknown') | replace('_', ' ') }}</span>{% endif %}</td>
       <td class="ops-last">{{ holder(r) }}</td>
       <td class="nowrap muted" data-label="Checked">{{ ui.ago(r.enriched_at) }}</td>
     </tr>

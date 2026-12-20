@@ -366,7 +366,7 @@ def test_bot_uses_reviews_and_confirmations_from_the_database():
     tg = Telegram()
     dashboard_set_chat(5201, "allowed")
     confirmed = ct_store("login.westpac-secure-login.xyz")
-    dashboard_review("westpac-secure-login.xyz", "confirmed", live_state="live")
+    dashboard_review("westpac-secure-login.xyz", "confirmed", live_state="live", last_live_at=datetime.now(UTC))
     benign = ct_store("nab-verify.top")
     dashboard_review("nab-verify.top", "benign")
     shared = ct_store("commbank-rewards.weebly.com")           # a site builder that is not on the PSL

@@ -11,6 +11,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from cybercheck import db
+from cybercheck.liveness import LIVE_SQL
 from cybercheck.web import app as app_mod
 from cybercheck.web import common, pages_live
 
@@ -24,14 +25,15 @@ STATIC = Path(app_mod.__file__).parent / "static"
 def domain(i, host, tier="review", **kw):
     row = {"id": i, "registered_domain": host, "unicode_domain": None, "hostnames": [host], "tier": tier,
            "score": 70, "final_score": None, "first_seen": NOW - timedelta(minutes=i), "brand_id": "commbank",
-           "live_state": "unknown", "ai_verdict": None, "ai_confidence": None, "status": "open", "reasons": [],
+           "live_state": "unknown", "last_live_at": None, "dns_state": "resolves", "takedown_at": None,
+           "ai_verdict": None, "ai_confidence": None, "status": "open", "reasons": [],
            "sightings": 1, "source": "ct"}
     row.update(kw)
     return row
 
 
 FEED = [
-    domain(5, "login.commbank-secure.top", "high", final_score=95, live_state="live", ai_verdict="phishing",
+    domain(5, "login.commbank-secure.top", "high", final_score=95, live_state="live", last_live_at=NOW, ai_verdict="phishing",
            ai_confidence=0.97),
     domain(4, "xn--commbnk-login-01k.top", "high", unicode_domain="commbаnk-login.top"),
     domain(3, EVIL, "review", brand_id=None),
@@ -256,6 +258,7 @@ def test_marks_say_what_they_are():
     assert (m["kind"], m["what"], m["brand"], m["id"]) == ("danger", "AI phishing 97%, page live", "CommBank", 5)
     assert m["time"] == "14:25 UTC" and 0.97 < m["x"] < 0.99 and m["host"] == "login.commbank-secure.top"
     assert pages_live.mark_kind(dict(base, takedown_at=NOW)) == ("protected", "taken down")
+    assert pages_live.mark_kind(dict(base, dns_state="nxdomain")) == ("danger", "AI phishing 97%")     # its name is gone
     assert pages_live.mark_kind(dict(base, status="confirmed", live_state="down")) == ("danger", "confirmed phishing")
     assert pages_live.mark_kind(dict(base, ai_verdict="suspicious", ai_confidence=None, live_state="down")) == \
         ("alert", "AI suspicious")
@@ -728,7 +731,7 @@ def test_live_list_route(conn):
     # an open domain shows no decision pill (like the overview's feed): only what has happened
     assert "pill--outline" not in b[b.index('<tbody id="rows"'):]
     sql, params = next((s, p) for s, p in conn.sql if s.startswith("SELECT * FROM domains WHERE"))
-    assert "ai_verdict = 'phishing' AND live_state = 'live'" in sql and sql.endswith("LIMIT 300")
+    assert f"ai_verdict = 'phishing' AND {LIVE_SQL}" in sql and sql.endswith("LIMIT 300")
     assert "ORDER BY last_live_at DESC NULLS LAST, id DESC" in sql and params == ("commbank", 24)
     conn.sql.clear()
     r = client().get("/live/list", params={"show": "x' OR 1=1 --", "tier": "high; DELETE", "at": "bad"})

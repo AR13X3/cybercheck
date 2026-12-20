@@ -11,6 +11,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 
 from ..enrich import load_config
+from ..liveness import LIVE_COLS, LIVE_SQL
 from .common import fetchall, fetchone
 
 # Fixed SQL fragments chosen by key; request input never reaches the SQL text.
@@ -21,13 +22,14 @@ SCOPES = {
                 "(status = 'confirmed' OR reported_at IS NOT NULL OR ai_verdict = 'phishing')"),
 }
 
-BASE = """
+# {where} is filled in per request; the rest of the text is fixed
+BASE = f"""
 WITH t AS (
-  SELECT registrar, registrar_iana_id, asn, as_name, live_state, reported_at, takedown_at,
+  SELECT registrar, registrar_iana_id, asn, as_name, {LIVE_SQL} AS is_live, reported_at, takedown_at,
          (extract(epoch FROM takedown_at - first_seen) / 3600.0)::float8 AS h_first,
          CASE WHEN takedown_at >= reported_at
               THEN (extract(epoch FROM takedown_at - reported_at) / 3600.0)::float8 END AS h_rep
-  FROM domains WHERE {where}
+  FROM domains WHERE {{where}}
 )
 """
 
@@ -35,7 +37,7 @@ AGG = """
   count(*) AS total,
   count(takedown_at) AS down,
   count(*) FILTER (WHERE takedown_at IS NULL) AS up,
-  count(*) FILTER (WHERE takedown_at IS NULL AND live_state = 'live') AS live_now,
+  count(*) FILTER (WHERE takedown_at IS NULL AND is_live) AS live_now,
   count(reported_at) AS reported,
   percentile_cont(0.5) WITHIN GROUP (ORDER BY h_first) AS med_first,
   percentile_cont(0.9) WITHIN GROUP (ORDER BY h_first) AS p90_first,
@@ -76,13 +78,13 @@ ORDER BY total DESC, asn NULLS LAST
 LIMIT 100
 """
 
-STILL_UP_SQL = """
+STILL_UP_SQL = f"""
 SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, registrar, asn, as_name,
-       dns_state, live_state, first_seen, reported_at, last_live_at, enriched_at,
+       {LIVE_COLS}, first_seen, reported_at, enriched_at,
        (extract(epoch FROM now() - first_seen) / 3600.0)::float8 AS age_h,
        (extract(epoch FROM now() - reported_at) / 3600.0)::float8 AS reported_h
 FROM domains
-WHERE ({where}) AND takedown_at IS NULL
+WHERE ({{where}}) AND takedown_at IS NULL
 ORDER BY first_seen
 LIMIT 200
 """

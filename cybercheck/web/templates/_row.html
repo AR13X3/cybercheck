@@ -12,7 +12,8 @@
     left out: missing_note says what is missing and why. -#}
 {% macro signal_items(d) -%}
 <li>{{ ui.tier_pill(d.tier) }}</li>
-{%- if d.live_state and d.live_state != 'unknown' %}<li>{{ ui.live_pill(d.live_state) }}</li>{% endif %}
+{%- set state = d | current_state %}
+{%- if state and state != 'unknown' %}<li>{{ ui.live_pill(state) }}</li>{% endif %}
 {%- if d.ai_verdict %}<li>{{ ui.verdict_pill(d.ai_verdict, d.ai_confidence) }}</li>{% endif %}
 {%- endmacro %}
 
@@ -47,7 +48,7 @@
   <td class="num c-final">{% if combined %}<span class="c-l visually-hidden">combined score </span><span class="n--{{ score_tone(r.final_score) }}">{{ r.final_score }}</span>{% else %}<span class="muted" title="Not computed yet">-</span>{% endif %}</td>
   <td class="dom-cell"><a class="dom" href="/domain/{{ r.id }}">{{ r.hostnames[0] if r.hostnames else r.registered_domain }}</a>{% if r.unicode_domain %}<span class="dom-alt">{{ r.unicode_domain }}</span>{% endif %}</td>
   <td class="c-brand">{{ r.brand_id or '' }}</td>
-  <td class="signals">{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}</td>
+  <td class="signals">{% set state = r | current_state %}{% if state and state != 'unknown' %}{{ ui.live_pill(state) }}{% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}</td>
   <td class="c-status">{% if r.status == 'open' %}<span class="muted" title="Review decision">open</span>{% else %}{{ ui.status_pill(r.status) }}{% endif %}</td>
 </tr>
 {%- endmacro %}
@@ -79,14 +80,15 @@
     order of the tiers, so a high-tier row carries its orange mark; otherwise none, because every row at the top has it. -#}
 {% macro queue_row(r, selected=None, qs="", tier_mark=False) -%}
 {%- set sc = score_now(r) | int -%}
-{%- set page = PAGE_WORD.get(r.live_state) -%}
+{%- set state = r | current_state -%}
+{%- set page = PAGE_WORD.get(state) -%}
 {%- set verdict = 'check failed' if r.ai_verdict == 'error' else r.ai_verdict -%}
 {%- set sure = ai_sure(r) -%}
 {#- data-flags: which of the header's quick-filter counts (High tier, Live pages, AI phishing) this row is in, so
     triage.js can keep those numbers right after a decision or an undo -#}
 {%- set flags = [] -%}
 {%- if r.tier == 'high' %}{% set _ = flags.append('high') %}{% endif -%}
-{%- if r.live_state == 'live' %}{% set _ = flags.append('live') %}{% endif -%}
+{%- if state == 'live' %}{% set _ = flags.append('live') %}{% endif -%}
 {%- if r.ai_verdict == 'phishing' %}{% set _ = flags.append('ai') %}{% endif -%}
 <tr data-id="{{ r.id }}">
   <td class="q-main">
@@ -369,9 +371,10 @@ Asks for {{ words(want) }} <span class="case-src" title="{{ ask_source(ev.asks[0
     so this never contradicts the reason that case_gap gives. -#}
 {% macro page_state(ev) -%}
 {%- set d = ev.d -%}
-{#- the fetcher visits only names that resolve, so a page that was live keeps that state when its name is gone -#}
-{%- if d.live_state == 'live' and d.dns_state == 'nxdomain' -%}does not resolve<span class="muted">, was live before</span>
-{%- elif d.live_state in PAGE_WORD -%}{{ PAGE_WORD[d.live_state] }}<span class="mark mark--{{ d.live_state }}" aria-hidden="true"></span>{% if d.live_state == 'live' and ev.latest and ev.latest.error %} <span class="muted" title="{{ ev.latest.error }}">last fetch failed</span>{% endif %}
+{%- set state = d | current_state -%}
+{#- the fetcher visits only names that resolve and have no takedown, so live_state stays live when either changes -#}
+{%- if d.live_state == 'live' and state in ('no_dns', 'down') -%}{{ 'does not resolve' if state == 'no_dns' else 'taken down' }}<span class="muted">, was live before</span>
+{%- elif state in PAGE_WORD -%}{{ PAGE_WORD[state] }}<span class="mark mark--{{ state }}" aria-hidden="true"></span>{% if state == 'live' and ev.latest and ev.latest.error %} <span class="muted" title="{{ ev.latest.error }}">last fetch failed</span>{% endif %}
 {%- elif ev.latest and ev.latest.error -%}fetch failed
 {%- elif ev.latest -%}loaded
 {%- elif d.dns_state in (none, 'unknown') -%}not looked up yet
