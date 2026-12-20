@@ -29,6 +29,7 @@ from psycopg.rows import dict_row
 from lookalikelog import config, db
 from lookalikelog.scoring import Hit, default_watchlist
 from lookalikelog.store import store_hit
+from lookalikelog.web import common
 
 BASE = "http://127.0.0.1:8430"
 CHROME_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 "
@@ -274,7 +275,7 @@ async def _seed_store() -> dict:
                 "ON CONFLICT (minute, source) DO UPDATE SET certs = ingest_stats.certs + EXCLUDED.certs",
                 (minutes_ago, certs, certs * 3, certs * 3, 2))
         await db.kv_set(conn, "ingest:heartbeat", {"at": datetime.now(timezone.utc).isoformat(),
-                                                   "last_message_at": datetime.now(timezone.utc).isoformat()})
+                                                   "started_at": time.time() - 86400, "last_message_at": time.time()})
         for i, host in enumerate(FILLER):
             await store_hit(conn, hit_for(host), "ct", "R10", "Google 'Argon2026h1'")
         for key in ("phish", "idn", "review", "watch", "fp", "benign", "auto", "shared", "down", "ct_czds",
@@ -472,7 +473,7 @@ def test_every_page_renders_on_an_empty_database(client):
     j = get(client, "/api/recent").json()
     assert j["rows"] == [] and j["stats"]["total"] == 0 and j["stats"]["heartbeat"] is None
     r = get(client, "/healthz", 503)
-    assert r.json() == {"ok": False, "ingest_heartbeat_age_s": None}
+    assert r.json() == {"ok": False, "ingest_heartbeat_age_s": None, "stream_silent_s": None}
     get(client, "/domain/1", 404)
     get(client, "/screenshot/1", 404)
     get(client, "/reports/1", 404)
@@ -547,6 +548,32 @@ def test_healthz_follows_the_ingest_heartbeat(world, client):
         assert r.json()["ok"] is False and r.json()["ingest_heartbeat_age_s"] > 590
     finally:
         sql(client, "UPDATE kv SET updated_at = now() WHERE key = 'ingest:heartbeat'")
+
+
+def test_healthz_turns_red_when_certificates_stop(world, client):
+    """ingest writes its row every minute while the stream is silent, so a fresh row alone is not enough."""
+    row = one(client, "SELECT value, updated_at FROM kv WHERE key = 'ingest:heartbeat'")
+
+    def beat(started_s, certificate_s):
+        sql(client, "UPDATE kv SET updated_at = now(), value = value || jsonb_build_object('started_at', %s::float8, "
+                    "'last_message_at', %s::float8) WHERE key = 'ingest:heartbeat'",
+            (time.time() - started_s, time.time() - certificate_s if certificate_s is not None else 0.0))
+    try:
+        beat(86400, 30)
+        assert get(client, "/healthz").json()["ok"] is True
+        beat(86400, 600)
+        j = get(client, "/healthz", 503).json()
+        assert j["ok"] is False and j["ingest_heartbeat_age_s"] < 180 and 590 < j["stream_silent_s"] < 700
+        status = call(client, common.refresh_status, True)                  # the sidebar says the same
+        assert status["stream"] == "silent" and status["segments"][0]["tone"] == "red"
+        beat(60, None)                                                      # just started: nothing yet is fine
+        assert get(client, "/healthz").json()["ok"] is True
+        beat(600, None)
+        assert get(client, "/healthz", 503).json()["stream_silent_s"] > 590
+    finally:
+        sql(client, "UPDATE kv SET updated_at = %s, value = %s WHERE key = 'ingest:heartbeat'",
+            (row["updated_at"], db.jsonb(row["value"])))
+        common.reset_status_cache()
 
 
 def test_review_queue(world, client):

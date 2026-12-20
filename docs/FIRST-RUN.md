@@ -162,12 +162,12 @@ devices, see [Reaching the dashboard](SELF-HOSTING.md#reaching-the-dashboard).
 Two health checks tell you that the services work. Give them a minute or two after the start:
 
 ```bash
-curl http://127.0.0.1:8430/healthz          # {"ok":true,...} when ingest runs and can write to the database
+curl http://127.0.0.1:8430/healthz          # {"ok":true,...} when ingest runs and certificates arrive
 curl http://127.0.0.1:8430/healthz/worker   # {"ok":true,...} when the background jobs run
 ```
 
 The Overview page shows how many certificates arrive. If that number stays at 0, look at the logs of
-`certstream` and `ingest`.
+`certstream` and `ingest`. `/healthz` allows 5 minutes for the first certificate and then answers 503.
 
 The core is complete. You can already review domains by name. Screenshots need the page fetcher, and AI
 verdicts on those screenshots need the fetcher and an AI key.

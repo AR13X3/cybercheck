@@ -535,6 +535,7 @@ def test_ingest_flush_stats_writes_counters_and_heartbeat(clean, monkeypatch):
     assert [r["certs"] for r in q("SELECT certs FROM ingest_stats WHERE minute < now() - interval '1 hour'")] == [5]
     hb = q1("SELECT value FROM kv WHERE key = 'ingest:heartbeat'")["value"]
     assert hb["last_message_at"] == 1763280000.5 and datetime.fromisoformat(hb["at"]).tzinfo is not None
+    assert hb["started_at"] == counters.started_at > 1763280000.5
 
 
 # ---------------------------------------------------------------------------------------------- enrich

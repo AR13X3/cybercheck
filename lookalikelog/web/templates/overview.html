@@ -61,7 +61,7 @@
     {%- for r in rows %}
     {{ feed_line(r) }}
     {%- else %}
-    <li class="fl-empty" id="feed-empty">{{ ui.empty("No suspicious domains yet.", "The CT stream usually produces the first hits within minutes. If CT stream in the sidebar says stalled or no heartbeat, check the ingest service.") }}</li>
+    <li class="fl-empty" id="feed-empty">{{ ui.empty("No suspicious domains yet.", "The CT stream usually produces the first hits within minutes. If CT stream in the sidebar says stalled or no heartbeat, check the ingest service. If it says silent, check certstream.") }}</li>
     {%- endfor %}
   </ol>
 </section>
@@ -82,6 +82,8 @@
 {%- set st = status_line() -%}
 {%- if st.stream == 'stale' -%}
 {{ ui.flash("The certificate stream has sent no heartbeat for " ~ ((st.heartbeat_age_s or 0) // 60) ~ " min, so new domains are not being found. Check the ingest service.", "error") }}
+{%- elif st.stream == 'silent' -%}
+{{ ui.flash("No certificate has arrived for " ~ ((st.stream_silent_s or 0) // 60) ~ " min, so new domains are not being found. Check the certstream service.", "error") }}
 {%- elif st.ok and st.stream == 'unknown' -%}
 {{ ui.flash("The certificate stream has not reported yet. Start the ingest service and the terrain fills in within a minute.", "info") }}
 {%- endif -%}

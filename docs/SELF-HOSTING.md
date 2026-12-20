@@ -155,15 +155,16 @@ well and 503 when it is not. They need no token and show no secrets.
 
 | Address | Healthy when |
 |---|---|
-| `/healthz` | `ingest` runs, and wrote to the database in the last 3 minutes |
+| `/healthz` | `ingest` wrote to the database in the last 3 minutes, and a certificate arrived in the last 5 minutes |
 | `/healthz/worker` | a background job reported in the last 10 minutes |
 | `/healthz/fetcher` | the page fetcher answers, the VPN is up and the exit is in the expected country |
 | `/healthz/sandbox` | the isolation test passed in the last 9 days |
 
 Without the page fetcher the last two always answer 503, so do not monitor them.
 
-`/healthz` does not prove that certificates arrive: `ingest` also reports when the stream is silent. So watch
-the `certstream` container too, and look at the number of certificates on the Overview page from time to time.
+After a start, `ingest` has 5 minutes to receive its first certificate before `/healthz` turns to 503. The answer
+says which part to look at: `ingest_heartbeat_age_s` above 180 means `ingest`, and `stream_silent_s` above 300 means
+that no certificates arrive, so look at the logs of `certstream`. The sidebar of the dashboard uses the same limits.
 
 Also watch the free disk space. Compose builds container names from the folder name: in a folder called
 `lookalikelog` they are `lookalikelog-ingest-1`, `lookalikelog-web-1` and so on.
