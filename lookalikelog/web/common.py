@@ -528,7 +528,8 @@ def reviewer(request: Request) -> str:
 
 STATUS_TTL_S = 15.0
 STATUS_TIMEOUT_S = 2.5
-STATUS_INGEST_STALE_S = 180      # the same threshold as /healthz
+STATUS_INGEST_STALE_S = 180      # /healthz uses this and the next one too
+STATUS_STREAM_SILENT_S = 300     # no certificate for this long, or since ingest started: the span of certs_5m
 STATUS_WORKER_STALE_S = 600      # the same threshold as /healthz/worker
 STATUS_FETCH_STALE_S = 600       # the fetch job runs every 30 s
 AI_WARN_PCT = 70
@@ -536,6 +537,7 @@ AI_WARN_PCT = 70
 STATUS_SQL = """
 SELECT
   (SELECT COALESCE(sum(certs), 0) FROM ingest_stats WHERE minute > now() - interval '5 minutes') AS certs_5m,
+  (SELECT value FROM kv WHERE key = 'ingest:heartbeat') AS heartbeat,
   (SELECT updated_at FROM kv WHERE key = 'ingest:heartbeat') AS heartbeat_at,
   (SELECT count(*) FROM domains WHERE status = 'open' AND tier IN ('review', 'high')) AS open_review,
   (SELECT count(*) FROM domains WHERE status = 'open' AND tier = 'high') AS open_high,
@@ -559,6 +561,16 @@ def _age_s(now, ts) -> int | None:
         return max(0, int((now - ts).total_seconds()))
     except (TypeError, AttributeError):
         return None
+
+
+def stream_silent_s(now: datetime, heartbeat) -> float | None:
+    """Seconds since the last certificate, from the value of the ingest:heartbeat row. Before the first one it counts
+    from the start of ingest, so a fresh start gets the same time before it counts as silent. ingest writes the row
+    every minute whether certificates arrive or not, so the row's own age says nothing about the stream.
+    None when the row does not say (an ingest from before started_at that has received nothing yet)."""
+    hb = heartbeat if isinstance(heartbeat, dict) else {}
+    times = [t for t in (hb.get("started_at"), hb.get("last_message_at")) if isinstance(t, (int, float)) and t > 0]
+    return max(0.0, now.timestamp() - max(times)) if times else None
 
 
 def _short_age(s: int | None) -> str:
@@ -599,8 +611,8 @@ def unknown_status(reason: str = "not checked yet") -> dict:
         _seg("ai", "ai", "unknown", "muted", f"AI spend today: {reason}", "/ai"),
     ]
     return {"ok": False, "reason": reason, "checked_at": None, "certs_per_min": None, "stream": "unknown",
-            "heartbeat_age_s": None, "open_review": None, "open_high": None, "worker": "unknown",
-            "worker_age_s": None, "fetcher": "unknown", "fetcher_detail": reason, "vpn": "unknown",
+            "heartbeat_age_s": None, "stream_silent_s": None, "open_review": None, "open_high": None,
+            "worker": "unknown", "worker_age_s": None, "fetcher": "unknown", "fetcher_detail": reason, "vpn": "unknown",
             "vpn_country": None, "ai": "unknown", "ai_spent_today": None, "ai_daily_cap": None, "ai_pct": None,
             "segments": segs}
 
@@ -617,8 +629,11 @@ def build_status(row: dict | None, ai_cap: float | None = None, ai_usable: bool 
     hb = _age_s(now, row.get("heartbeat_at"))
     certs = row.get("certs_5m")
     cpm = int(round(float(certs) / 5)) if certs is not None else None
-    stream = "unknown" if hb is None else ("live" if hb < STATUS_INGEST_STALE_S else "stale")
-    out.update(certs_per_min=cpm, stream=stream, heartbeat_age_s=hb)
+    silent = stream_silent_s(now, row.get("heartbeat"))
+    silent = int(silent) if silent is not None else None
+    stream = ("unknown" if hb is None else "stale" if hb >= STATUS_INGEST_STALE_S
+              else "silent" if silent is not None and silent >= STATUS_STREAM_SILENT_S else "live")
+    out.update(certs_per_min=cpm, stream=stream, heartbeat_age_s=hb, stream_silent_s=silent)
     if stream == "live":
         ct = _seg("ct", "ct", f"{cpm:,}/min" if cpm is not None else "live", "teal",
                   f"Certificate stream live: {cpm if cpm is not None else '?'} certificates a minute over the "
@@ -626,6 +641,9 @@ def build_status(row: dict | None, ai_cap: float | None = None, ai_usable: bool 
     elif stream == "stale":
         ct = _seg("ct", "ct", f"stalled {_short_age(hb)}", "red",
                   f"Certificate stream stalled: no heartbeat for {_short_age(hb)}", "/")
+    elif stream == "silent":
+        ct = _seg("ct", "ct", f"silent {_short_age(silent)}", "red",
+                  f"Certificate stream silent: ingest runs, but no certificate has arrived for {_short_age(silent)}", "/")
     else:
         ct = _seg("ct", "ct", "no heartbeat", "muted", "Certificate stream: ingest has never reported", "/")
 

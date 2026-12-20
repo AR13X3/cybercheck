@@ -15,8 +15,9 @@ from starlette.datastructures import Headers
 from .. import db
 from ..config import settings
 from ..liveness import LIVE_COLS, LIVE_SQL, current_state
-from .common import (STATIC_DIR, StatusLineMiddleware, clean_note, clean_param, fetchall, fetchone, host_allowed,
-                     host_rejected_message, refresh_status, same_origin, templates)
+from .common import (STATIC_DIR, STATUS_INGEST_STALE_S, STATUS_STREAM_SILENT_S, StatusLineMiddleware, clean_note,
+                     clean_param, fetchall, fetchone, host_allowed, host_rejected_message, refresh_status, same_origin,
+                     stream_silent_s, templates)
 
 HERE = Path(__file__).resolve().parent
 log = logging.getLogger(__name__)
@@ -534,10 +535,14 @@ async def screenshot(page_id: int):
 
 @app.get("/healthz")
 async def healthz():
-    s = await fetchone("SELECT updated_at FROM kv WHERE key = 'ingest:heartbeat'")
-    age = (datetime.now(timezone.utc) - s["updated_at"]).total_seconds() if s else None
-    ok = age is not None and age < 180
-    return JSONResponse({"ok": ok, "ingest_heartbeat_age_s": age}, status_code=200 if ok else 503)
+    """ingest runs and certificates arrive: the same two limits as the status line (build_status)."""
+    s = await fetchone("SELECT value, updated_at FROM kv WHERE key = 'ingest:heartbeat'")
+    now = datetime.now(timezone.utc)
+    age = (now - s["updated_at"]).total_seconds() if s else None
+    silent = stream_silent_s(now, s["value"]) if s else None
+    ok = age is not None and age < STATUS_INGEST_STALE_S and (silent is None or silent < STATUS_STREAM_SILENT_S)
+    return JSONResponse({"ok": ok, "ingest_heartbeat_age_s": age, "stream_silent_s": silent},
+                        status_code=200 if ok else 503)
 
 
 # Uptime-monitor checks (Uptime Kuma or similar; the dashboard is private). Each answers 200 when healthy and 503

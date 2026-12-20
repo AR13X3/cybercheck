@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from lookalikelog.scoring import load_watchlist
+from lookalikelog.scoring import W_KEYWORD_REG, W_KEYWORD_SUB, W_LOOKALIKE_BONUS, load_watchlist
 
 WL = load_watchlist(Path(__file__).resolve().parent.parent / "config" / "watchlist.yaml")
 
@@ -171,6 +171,32 @@ def test_disguised_brand_is_found_and_scores_at_least_as_high_as_plain(host, kin
     assert hit is not None and hit.brand_id == "commbank", host
     assert hit.match["kind"] == kind
     assert hit.score >= WL.score_hostname("commbank-login.example").score
+
+
+@pytest.mark.parametrize("host,location", [
+    ("telstra-claim-login.example", "reg"),                             # cl -> d in "claim"
+    ("telstra-returns-login.example", "reg"),                           # rn -> m in "returns"
+    ("telstra-365-login.example", "reg"),                               # digits elsewhere in the name
+    ("optus-claim.example", "reg"),                                     # a short keyword, with its word-edge rule
+    ("telstra-claim.account-check.example", "sub"),
+])
+def test_look_alike_characters_elsewhere_do_not_make_a_plainly_spelled_brand_a_look_alike(host, location):
+    hit = WL.score_hostname(host)
+    assert hit.match["kind"] == "exact" and hit.match["location"] == location
+    assert "look-alike" not in hit.reasons[0]["why"]
+    assert hit.reasons[0]["points"] == (W_KEYWORD_REG if location == "reg" else W_KEYWORD_SUB)
+
+
+@pytest.mark.parametrize("host", [
+    "te1stra-claim-login.example",                                      # the brand itself is disguised
+    "te1stra.telstra-check.example.te1stra-login.example",              # spelled plainly only in the subdomain
+    "optus1ogin.example",                                               # only joins on to a bait word once folded
+])
+def test_a_real_look_alike_keeps_its_bonus(host):
+    hit = WL.score_hostname(host)
+    assert hit.match["kind"] == "lookalike" and hit.match["location"] == "reg"
+    assert hit.reasons[0]["points"] == W_KEYWORD_REG + W_LOOKALIKE_BONUS
+    assert hit.reasons[0]["why"].endswith("(look-alike characters)")
 
 
 def test_mixed_scripts_in_one_label_is_a_reason():

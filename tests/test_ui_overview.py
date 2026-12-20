@@ -653,6 +653,16 @@ def test_overview_template_works_with_the_app_py_contract():
     assert "No suspicious domains yet." in t.render(stats=stats, rows=[])
 
 
+def test_overview_says_when_no_certificates_arrive(monkeypatch):
+    t = common.templates.env.get_template("overview.html")
+    for last, shown in ((500, True), (30, False)):
+        row = {"certs_5m": 0, "heartbeat_at": NOW, "db_now": NOW,
+               "heartbeat": {"started_at": NOW.timestamp() - 9000, "last_message_at": NOW.timestamp() - last}}
+        monkeypatch.setitem(common.templates.env.globals, "status_line", lambda: common.build_status(row))
+        html = t.render(stats={"certs_5m": 0}, rows=[])
+        assert ("No certificate has arrived for 8 min, so new domains are not being found." in html) is shown
+
+
 def test_overview_template_has_no_inline_script_style_or_handlers():
     src = re.sub(r"\{#.*?#\}", "", (TEMPLATES / "overview.html").read_text(encoding="utf-8"), flags=re.S)
     assert "style=" not in src and "<style" not in src

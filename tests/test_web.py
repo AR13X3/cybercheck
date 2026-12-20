@@ -535,6 +535,49 @@ def test_health_checks_for_uptime_kuma(tmp_path, monkeypatch):
     assert client(LOCAL).get("/healthz/fetcher").status_code == 503
 
 
+@pytest.mark.parametrize("started_s,certificate_s,silent_s", [   # seconds ago; None: no certificate since the start
+    (86400, 20, 20),                # normal
+    (86400, 200, 200),              # a short gap
+    (86400, 420, 420),              # silent, although ingest still writes its row every minute
+    (120, None, 120),               # just started: time for the first certificate
+    (900, None, 900),               # started, and nothing has ever arrived
+])
+def test_healthz_and_the_status_line_notice_a_silent_stream(monkeypatch, started_s, certificate_s, silent_s):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    beat = {"at": now.isoformat(), "started_at": now.timestamp() - started_s,
+            "last_message_at": now.timestamp() - certificate_s if certificate_s is not None else 0.0}
+    row = {"value": beat, "updated_at": now - timedelta(seconds=15)}
+
+    class C:
+        async def execute(self, sql, params=()):
+            return Cur([row])
+
+    async def pool():
+        return FakePool(C())
+    monkeypatch.setattr(db, "pool", pool)
+    ok = silent_s < 300
+    r = client(LOCAL).get("/healthz")
+    assert r.status_code == (200 if ok else 503)
+    j = r.json()
+    assert j["ok"] is ok and 15 <= j["ingest_heartbeat_age_s"] < 60 and silent_s <= j["stream_silent_s"] < silent_s + 60
+
+    s = common.build_status({"certs_5m": 0, "heartbeat": beat, "heartbeat_at": row["updated_at"], "db_now": now})
+    ct = s["segments"][0]
+    assert s["stream"] == ("live" if ok else "silent") and ct["tone"] == ("teal" if ok else "red")
+    if not ok:
+        assert ct["value"] == f"silent {silent_s // 60}m" and "no certificate has arrived" in ct["title"]
+        assert "CT stream: silent" in common.status_summary(s)["detail"]
+
+
+def test_a_heartbeat_row_that_does_not_say_is_judged_by_its_age_alone():
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    for value in (None, {}, "x", {"last_message_at": 0.0}, {"last_message_at": "2026-12-20T00:00:00+00:00"}):
+        assert common.stream_silent_s(now, value) is None, value
+        assert common.build_status({"heartbeat": value, "heartbeat_at": now, "db_now": now})["stream"] == "live"
+
+
 # ---------------------------------------------------------------------------------------
 # UI foundation: CSP, static files, status line
 # ---------------------------------------------------------------------------------------

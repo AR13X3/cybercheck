@@ -174,7 +174,8 @@ summary.
 
 ```python
 {"ok": bool, "reason": str, "checked_at": iso,
- "certs_per_min": int|None, "stream": "live|stale|unknown", "heartbeat_age_s": int|None,
+ "certs_per_min": int|None, "stream": "live|silent|stale|unknown", "heartbeat_age_s": int|None,
+ "stream_silent_s": int|None,                                      # since the last certificate, or since ingest started
  "open_review": int|None, "open_high": int|None,
  "worker": "ok|stale|unknown", "worker_age_s": int|None,
  "fetcher": "ok|down|off|error|stale|unknown", "fetcher_detail": str,

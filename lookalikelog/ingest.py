@@ -66,7 +66,8 @@ class SeenCache:
 class Counters:
     def __init__(self):
         self.reset()
-        self.last_message_at = 0.0
+        self.started_at = time.time()
+        self.last_message_at = 0.0      # no certificate since the start yet
 
     def reset(self):
         self.certs = self.hostnames = self.scored = self.hits = 0
@@ -88,7 +89,9 @@ async def flush_stats(counters: Counters) -> None:
                     "hostnames = ingest_stats.hostnames + EXCLUDED.hostnames, scored = ingest_stats.scored + EXCLUDED.scored, "
                     "hits = ingest_stats.hits + EXCLUDED.hits", c)
                 await conn.execute("DELETE FROM ingest_stats WHERE minute < now() - interval '14 days'")
+                # web/common.py stream_silent_s reads the two times: this row is written while the stream is silent too
                 await db.kv_set(conn, "ingest:heartbeat", {"at": datetime.now(timezone.utc).isoformat(),
+                                                          "started_at": counters.started_at,
                                                           "last_message_at": counters.last_message_at})
         except Exception:
             log.exception("stats flush failed")
