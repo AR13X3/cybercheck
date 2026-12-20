@@ -670,6 +670,25 @@ def test_fetcher_egress_gate_fails_closed(monkeypatch):
     assert not e["ok"] and eg.unreachable_since is not None
 
 
+def test_fetcher_egress_first_check_runs_right_after_boot(monkeypatch):
+    """time.monotonic() counts from boot on Linux, so it can be smaller than the cache time (issue #6)."""
+    app = _load_fetcher_app(monkeypatch)
+    now = [5.0]
+    monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    asked = []
+
+    def handler(req, answer=_gluetun()):
+        asked.append(req.url.path)
+        return answer(req)
+    gate = _egress_with(monkeypatch, app, handler)
+    assert run(gate.get())["ok"] and asked, "the first call must ask the control server, whatever the uptime"
+    n = len(asked)
+    now[0] += app.IP_CACHE_TTL - 1
+    assert run(gate.get())["ok"] and len(asked) == n, "still cached"
+    now[0] += 2
+    assert run(gate.get())["ok"] and len(asked) > n, "asks again once the cache has run out"
+
+
 def test_fetcher_refuses_short_or_missing_key(monkeypatch):
     app = _load_fetcher_app(monkeypatch, GLUETUN_API_KEY="short")
     e = run(_egress_with(monkeypatch, app, _gluetun(no_auth=True)).get())
