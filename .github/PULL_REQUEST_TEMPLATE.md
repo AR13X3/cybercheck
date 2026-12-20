@@ -4,7 +4,7 @@
 
 ## Module(s)
 
-<!-- core, enrich, fetch, ai, reporting, blocklist, czds, bot, ui, docs (see CONTRIBUTING.md). Call out any change to another module's or core files. -->
+<!-- core, enrich, fetch, ai, reporting, blocklist, czds, bot, ui, docs (see .github/CONTRIBUTING.md). Name any change to another module's or core files. -->
 
 ## Testing
 
@@ -22,4 +22,5 @@
 - [ ] Reporting change: automatic sends only through channels that allow automated reports, and the score floors are unchanged
 - [ ] New settings are documented and added to `.env.example`; migrations are additive and new
 
-By submitting this pull request, I agree that my contribution is licensed under the AGPL-3.0 (see CONTRIBUTING.md).
+By submitting this pull request, I agree that my contribution is licensed under the AGPL-3.0 (see
+[CONTRIBUTING.md](https://github.com/AR13X3/lookalikelog/blob/main/.github/CONTRIBUTING.md)).

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="412" viewBox="0 0 800 412" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">How LookalikeLog works</title>
+  <desc id="d">Six steps. One: new certificates are read from public logs. Two: each name is compared with a list of Australian organisations. Three: registration and hosting are looked up. Four: an isolated browser opens the page. It is the only part that touches a suspicious site, and only through a VPN. Five: an AI model gives a verdict. Six: a person decides. With the default settings, only domains that a person confirmed are reported. The blocklist holds confirmed domains, and unreviewed ones with a combined score of 90 or more and an AI phishing verdict of 0.7 or more.</desc>
+  <style>
+    .box { fill: #151b23; stroke: #3d444d }
+    .end { fill: #212830; stroke: #3d444d }
+    .site { fill: #0d1117; stroke: #7d8590; stroke-dasharray: 5 5 }
+    .line { fill: none; stroke: #8b949e; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+    .vpn { stroke: #e65200; stroke-width: 2.25 }
+    .name { fill: #f0f6fc; font-size: 20.5px; font-weight: 600 }
+    .more, .num { fill: #a3abb5; font-size: 16px }
+    .num { text-anchor: end }
+    .small { display: none; fill: #f0f6fc; font-size: 32px; font-weight: 600; text-anchor: middle }
+    .more-small { fill: #a3abb5 }
+    /* On a phone the picture is about 340 px wide: larger words, no details. */
+    @media (max-width: 520px) {
+      .name, .more, .num { display: none }
+      .small { display: inline }
+      .box, .end, .site { stroke-width: 2 }
+      .line { stroke-width: 3 }
+      .vpn { stroke-width: 4 }
+    }
+  </style>
+
+  <!-- row 1: from a new certificate to a suspicious name -->
+  <rect class="box" x="1" y="1" width="238" height="104" rx="10"/>
+  <text class="num" x="227" y="33">1</text>
+  <text class="name" x="17" y="35">New certificates</text>
+  <text class="more" x="17" y="63">read live from public<tspan x="17" dy="22">certificate logs</tspan></text>
+  <text class="small" x="120" y="46">New<tspan x="120" dy="36">certificates</tspan></text>
+
+  <rect class="box" x="281" y="1" width="238" height="104" rx="10"/>
+  <text class="num" x="507" y="33">2</text>
+  <text class="name" x="297" y="35">Name score</text>
+  <text class="more" x="297" y="63">compared with a list of<tspan x="297" dy="22">Australian organisations</tspan></text>
+  <text class="small" x="400" y="46">Name<tspan x="400" dy="36">score</tspan></text>
+
+  <rect class="box" x="561" y="1" width="238" height="104" rx="10"/>
+  <text class="num" x="787" y="33">3</text>
+  <text class="name" x="577" y="35">Look-up</text>
+  <text class="more" x="577" y="63">domain registration<tspan x="577" dy="22">and hosting network</tspan></text>
+  <text class="small" x="680" y="64">Look-up</text>
+
+  <path class="line" d="M240 53H277M270 46l7 7-7 7"/>
+  <path class="line" d="M520 53H557M550 46l7 7-7 7"/>
+  <path class="line" d="M680 106V117a10 10 0 0 1-10 10H130a10 10 0 0 0-10 10V146M113 139l7 7 7-7"/>
+
+  <!-- row 2: from the page to a decision -->
+  <rect class="box" x="1" y="150" width="238" height="104" rx="10"/>
+  <text class="num" x="227" y="182">4</text>
+  <text class="name" x="17" y="184">Isolated browser</text>
+  <text class="more" x="17" y="212">the only part that opens<tspan x="17" dy="22">suspicious pages</tspan></text>
+  <text class="small" x="120" y="195">Isolated<tspan x="120" dy="36">browser</tspan></text>
+
+  <rect class="box" x="281" y="150" width="238" height="104" rx="10"/>
+  <text class="num" x="507" y="182">5</text>
+  <text class="name" x="297" y="184">AI verdict</text>
+  <text class="more" x="297" y="212">what the page imitates<tspan x="297" dy="22">and what it asks for</tspan></text>
+  <text class="small" x="400" y="195">AI<tspan x="400" dy="36">verdict</tspan></text>
+
+  <rect class="box" x="561" y="150" width="238" height="104" rx="10"/>
+  <text class="num" x="787" y="182">6</text>
+  <text class="name" x="577" y="184">A person decides</text>
+  <text class="more" x="577" y="212">confirms phishing<tspan x="577" dy="22">or rejects it</tspan></text>
+  <text class="small" x="680" y="195">A person<tspan x="680" dy="36">decides</tspan></text>
+
+  <path class="line" d="M240 202H277M270 195l7 7-7 7"/>
+  <path class="line" d="M520 202H557M550 195l7 7-7 7"/>
+
+  <!-- row 3: the outside world and the results -->
+  <rect class="site" x="1" y="307" width="238" height="104" rx="10"/>
+  <text class="name" x="17" y="341">Suspicious site</text>
+  <text class="more" x="17" y="369">reached only through<tspan x="17" dy="22">the VPN</tspan></text>
+  <text class="small" x="120" y="352">Suspicious<tspan x="120" dy="36">site</tspan></text>
+
+  <rect class="end" x="281" y="307" width="238" height="104" rx="10"/>
+  <text class="name" x="297" y="341">Blocklist</text>
+  <text class="more" x="297" y="369">confirmed, or score 90+<tspan x="297" dy="22">and AI says phishing</tspan></text>
+  <text class="small" x="400" y="370">Blocklist</text>
+
+  <rect class="end" x="561" y="307" width="238" height="104" rx="10"/>
+  <text class="name" x="577" y="341">Reports</text>
+  <text class="more" x="577" y="369">by default, only for<tspan x="577" dy="22">confirmed domains</tspan></text>
+  <text class="small" x="680" y="370">Reports</text>
+
+  <path class="line vpn" d="M120 255V303M113 296l7 7 7-7"/>
+  <text class="more" x="134" y="286">VPN</text>
+  <text class="small more-small" x="166" y="292">VPN</text>
+  <path class="line" d="M360 255V303M353 296l7 7 7-7"/>
+  <path class="line" d="M680 255V303M673 296l7 7 7-7"/>
+  <path class="line" d="M680 279H450a10 10 0 0 0-10 10V303M433 296l7 7 7-7"/>
+</svg>

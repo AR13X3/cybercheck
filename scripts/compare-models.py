@@ -3,10 +3,17 @@
 Read-only for the pipeline: no verdict, score or page is changed. Each call goes through the normal AI client,
 so the daily/monthly caps apply and every call is logged in ai_calls with purpose 'model_eval'.
 
-    docker compose run --rm --no-deps worker python scripts/compare-models.py claude-sonnet-5-5 claude-haiku-5-5
-    (or: docker exec lookalikelog-worker-1 python /app/scripts/compare-models.py ...)
+The image has no scripts/ folder, so run one of these from the main folder of the project. The first one sends
+the script to the running worker container, the second one starts a separate container for it:
 
-Options via env: COMPARE_LIMIT (default 30 pages), COMPARE_OUT (JSON results path, default data/model-eval.json).
+    docker compose exec -T worker python - claude-sonnet-5-5 claude-haiku-5-5 < scripts/compare-models.py
+
+    docker compose run --rm --no-deps -v "$PWD/scripts:/app/scripts:ro" -e PYTHONPATH=/app --entrypoint python \\
+        worker scripts/compare-models.py claude-sonnet-5-5 claude-haiku-5-5
+
+Options, as environment variables (add for example "-e COMPARE_LIMIT=10" before "worker"):
+COMPARE_LIMIT (default 30 pages), COMPARE_OUT (path of the JSON results in the container, default
+/app/data/model-eval.json, which is data/model-eval.json on the host).
 """
 from __future__ import annotations
 

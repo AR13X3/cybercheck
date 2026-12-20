@@ -10,7 +10,7 @@
 #   - forwards ONLY wg0 -> internet, NAT'd. Traffic from the tunnel to private / CGNAT (tailnet) / link-local
 #     (cloud metadata 169.254.169.254) / loopback / multicast addresses is dropped, and so is any NEW
 #     connection from the tunnel to the VPS itself. A phishing page can reach the internet, nothing else.
-#   - no IPv6 forwarding; SSH (key only) and UDP 51820 are the only inbound ports
+#   - no IPv6 forwarding; SSH (its settings are left as they are) and UDP 51820 are the only inbound ports
 #   - replaces any image iptables rules (Oracle's Ubuntu images REJECT all forwarding) with this nftables ruleset
 # Idempotent: re-running keeps the existing keys.
 #

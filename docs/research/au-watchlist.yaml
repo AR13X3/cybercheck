@@ -1,7 +1,7 @@
 # LookalikeLog Australian brand watchlist. Fact-checked 2026-11-15 (see au-watchlist.md).
 #
 # official_domains: registrable domains confirmed by at least one of:
-#   - the auDA registry (registrant name/ABN), from the earlier researcher's saved lookups;
+#   - the auDA registry (registrant name/ABN);
 #   - registrar RDAP registrant organisation (.com/.net);
 #   - an OV/EV TLS certificate whose subject organisation is the brand or its parent (checked 2026-11-15);
 #   - the brand's own security or support page naming the domain;

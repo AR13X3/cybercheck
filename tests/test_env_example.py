@@ -159,6 +159,14 @@ def load(env=None):
         "THROUGH_NESTED_HELPER", "THROUGH_ENV_MAPPING"}
 
 
+def test_no_comment_behind_an_empty_setting():
+    """Docker Compose skips the spaces after "=", so in `NAME=   # text` the value of NAME is "# text": a secret
+    nobody filled in would have a public value. Comments for empty settings go on their own line."""
+    for name in (".env.example", "vpn.env.example"):
+        bad = re.findall(r"^#?[ \t]*([A-Z][A-Z0-9_]*)=[ \t]+#", (ROOT / name).read_text(encoding="utf-8"), re.MULTILINE)
+        assert not bad, f"{name}: move the comment above {bad}"
+
+
 def test_example_entries_are_parsed_set_or_commented():
     """Both a set value and a commented-out default count as listed; prose that merely mentions a name
     does not."""

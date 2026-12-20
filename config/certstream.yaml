@@ -34,9 +34,11 @@ general:
     ctlog: 1000
     dispatcher: 10000
   drop_old_logs: true
-  # Resume from the saved index after a restart. The index is created at the
-  # current position on first start (see docker-compose.yml certstream-init),
-  # so the server never replays logs from entry 0.
+  # After a restart, continue from the position saved for each log in ct_index_file
+  # (on the host: data/certstream/ct_index.json). A log without a saved position is
+  # read from its first entry, which is a very large download. To start at the
+  # current position, write the file before the first start with the server's
+  # create-index command.
   recovery:
     enabled: true
     ct_index_file: "/app/data/ct_index.json"

@@ -25,7 +25,7 @@ the top of `requirements.txt`, and say why in the pull request. The fetcher has 
 `fetcher/requirements.txt`.
 
 You do not need a CT stream, an AI key or a VPN to work on most of the code: the tests mock the network.
-To run the whole stack locally, follow the [README quick start](README.md#quick-start).
+To run the whole stack locally, follow the [README quick start](../README.md#quick-start).
 
 ## Running the tests
 
@@ -71,7 +71,7 @@ There is no formatter or linter configuration yet; match the code around you:
 
 ## Module map
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full contracts. In short, each part of the code has
+[docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) has the full contracts. In short, each part of the code has
 an owner module, and changes to another module's files or to core files should be called out in the pull
 request description:
 
@@ -85,9 +85,9 @@ request description:
 | blocklist | `lookalikelog/blocklist.py`, `jobs/blocklist.py`, `web/pages_blocklist.py`, `scripts/publish-blocklist.sh`, `migrations/050_*` | `test_blocklist.py` |
 | czds | `lookalikelog/czds.py`, `jobs/czds.py`, `web/pages_czds.py`, `migrations/060_*` | `test_czds.py` |
 | bot | `lookalikelog/bot.py`, `web/pages_bot.py`, `migrations/070_*` | `test_bot.py` |
-| ui | `lookalikelog/web/templates/`, `web/static/`, `web/pages_live.py`, [docs/UI.md](docs/UI.md) | `test_ui_*.py` |
+| ui | `lookalikelog/web/templates/`, `web/static/`, `web/pages_live.py`, [docs/UI.md](../docs/UI.md) | `test_ui_*.py` |
 
-Integration tests for each module are in `tests/integration/test_it_<module>.py`.
+Integration tests are in `tests/integration/` (`test_it_*.py`).
 
 Migrations are numbered by module (`010` enrich, `020` fetch, `030` ai, `040` reporting, `050` blocklist,
 `060` czds, `070` bot, `080+` core) and are **additive only**: new tables, `ADD COLUMN IF NOT EXISTS`.
@@ -114,7 +114,7 @@ or RDAP, directly or through a third-party service. `.au` registrar contacts sta
 ### Reporting stays human-reviewed
 
 Only channels that are explicitly built for automated reports may be sent without a person, and only
-under the rules in [docs/REPORTING.md](docs/REPORTING.md). Do not lower the hard floors (the score cap
+under the rules in [docs/REPORTING.md](../docs/REPORTING.md). Do not lower the hard floors (the score cap
 of 89 without page evidence in `confidence.py`, the minimum of 90 for automatic reports and the
 blocklist), and do not let an AI verdict alone trigger a report.
 
@@ -152,7 +152,7 @@ After a watchlist change, `python -m lookalikelog rescore` re-scores stored doma
 ### UI rules
 
 The dashboard shows attacker-controlled text (hostnames, page titles, URLs, AI output, certificate
-issuers). [docs/UI.md](docs/UI.md) has the details; the hard rules are:
+issuers). [docs/UI.md](../docs/UI.md) has the details; the hard rules are:
 
 - The Content Security Policy allows no inline code: **no `style="..."`, no `<style>`, no inline
   `<script>` and no `on*=` attributes** in templates. Use classes, `data-*` attributes and files in
@@ -187,7 +187,7 @@ detection.
 
 ## Licence of contributions
 
-LookalikeLog is licensed under the [GNU Affero General Public License v3.0](LICENSE). By submitting a
+LookalikeLog is licensed under the [GNU Affero General Public License v3.0](../LICENSE). By submitting a
 contribution, you agree that it is licensed under the AGPL-3.0, and you confirm that you have the right
 to submit it under that licence (it is your own work, or you have permission and it is compatible).
 Do not copy code from sources with incompatible licences.

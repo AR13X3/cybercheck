@@ -1,18 +1,20 @@
 # LookalikeLog brand watchlist: Australia.
 #
-# keywords        distinctive tokens (>= 4 chars) matched anywhere in a hostname, plus typo
-#                 variants for keywords of 6+ chars.
+# keywords        distinctive tokens (>= 4 chars). Keywords of 7+ chars match anywhere in a hostname;
+#                 shorter ones must stand at the edge of a word or next to a bait word. Keywords of
+#                 6+ chars also match common typing variants.
 # short_tokens    ambiguous tokens (anz, nab, ato...) that appear inside ordinary words.
 #                 They only count as a whole token ("anz-verify") or glued to a bait word
-#                 ("nablogin", "mynab"), and only with bait/AU context.
+#                 ("nablogin", "mynab"), and only with a strong bait word or Australian context.
+# short_requires_au  true: the short tokens need Australian context; a bait word is not enough.
 # needs_context   keyword is also a place name / foreign brand (bendigo, medicare, kmart...):
-#                 without a bait word or AU context it scores low and is not stored.
-# official_domains  registrable domains the brand itself uses. These are never flagged.
-#                 Draft entries are being verified (docs/research/au-watchlist.md).
+#                 without a strong bait word or Australian context it scores low and is normally not stored.
+# official_domains  registrable domains the brand itself uses. These are never flagged. Add one only
+#                 when the brand's own website shows that the domain is theirs.
 # exclude         substrings that mean "not this brand" (e.g. linktree for linkt).
 
-# Merged 2026-11-16 with the verified research in docs/research/au-watchlist.{md,yaml}.
-# official_domains contain only verified domains (plus a few well-known subsidiaries).
+# Merged on 2026-11-16 with the research in docs/research/au-watchlist.{md,yaml}. The official domains come
+# from there. Only anz.co.nz, westpac.co.nz and bigpond.net.au were added outside that research.
 
 brands:
 - id: commbank

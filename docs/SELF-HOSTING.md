@@ -1,219 +1,354 @@
-# Self-hosting LookalikeLog
+# Self-hosting: running LookalikeLog long term
 
-This guide is for running LookalikeLog long term on a Linux machine of your own: a home server, a small
-office box or a VPS. The [README quick start](../README.md#quick-start) gets it running; this page covers
-the choices around it.
+This guide is about keeping an installation running: access, backups, updates, timers, monitoring and costs.
+[FIRST-RUN.md](FIRST-RUN.md) has the installation itself. Run all commands from the folder of your checkout.
 
-## Requirements
-
-- Linux with Docker Engine and the Docker Compose plugin 2.24 or newer (the compose files use `include:`
-  and optional `env_file` entries). The core services use host networking, which Docker Desktop on macOS
-  and Windows does not fully support.
-- RAM: about 2 GB for the core services (CT stream 512 MB, ingest 384 MB, worker 512 MB, dashboard 256 MB),
-  plus about 1.8 GB for the optional fetcher and VPN. Every container has a `mem_limit`.
-- Disk: a few GB for the database and screenshots. The fetcher stops writing files when free space drops
-  below `FETCH_MIN_FREE_GB` (default 10). CZDS, if you use it, needs several GB while a zone is processed.
-- Outbound internet. LookalikeLog needs **no inbound ports**: every container port is published on
-  `127.0.0.1` only. Do not change that to `0.0.0.0`.
-- For the fetcher: a VPN with an Australian exit, and `sudo` once to install host firewall rules.
+- [Files and users](#files-and-users)
+- [Reaching the dashboard](#reaching-the-dashboard)
+- [The VPN for the page fetcher](#the-vpn-for-the-page-fetcher)
+- [Systemd timers](#systemd-timers)
+- [Monitoring](#monitoring)
+- [Backups](#backups)
+- [Updating](#updating)
+- [Publishing the blocklist](#publishing-the-blocklist)
+- [Costs](#costs)
+- [Upgrading from CyberCheck](#upgrading-from-cybercheck)
 
 ## Files and users
 
-| Path | What | Notes |
+| Path | What is in it | Notes |
 |---|---|---|
-| `.env` | app settings and secrets | mode 600, gitignored. Start from `.env.example` |
-| `vpn.env` | VPN credentials and the gluetun control-server key | mode 600, gitignored. Start from `vpn.env.example` |
-| `config/watchlist.yaml` | brands, keywords, official domains | mounted read-only into the containers |
-| `data/` | screenshots, HTML snapshots, blocklist files, CT stream state, CZDS lists | gitignored. Must be writable by the user the app containers run as (`user:` in `docker-compose.yml`) |
+| `.env` | settings and secrets of the app | Keep it at mode 600. Based on `.env.example`. |
+| `vpn.env` | VPN credentials and the key of the VPN container's control interface | Keep it at mode 600. Based on `vpn.env.example`. |
+| `config/watchlist.yaml` | brands, keywords and official domains | Mounted read-only into the containers. |
+| `data/` | screenshots, HTML snapshots, blocklist files, the position in the CT logs, CZDS name lists | The core containers run as user 1000 and must be able to write here. |
 
-## Postgres
+`.env`, `vpn.env` and `data/` are in `.gitignore`.
 
-LookalikeLog needs PostgreSQL 17 and its own database and login. It uses no extensions. The schema is created
-and upgraded by the ingest service when it starts (`python -m lookalikelog migrate` does the same by hand);
-migrations are additive only.
-
-**Option A: a container on the same host** (what the README does). Bind it to `127.0.0.1` and keep its
-data in a named volume:
+The tables are created and upgraded when `ingest`, `worker` or `bot` starts. You can also do it by hand:
 
 ```bash
-docker run -d --name lookalikelog-db --restart unless-stopped \
-  -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_USER=lookalikelog -e POSTGRES_DB=lookalikelog -e POSTGRES_PASSWORD="<random password>" \
-  -v lookalikelog-db:/var/lib/postgresql/data \
-  --memory 512m --log-opt max-size=10m --log-opt max-file=3 \
-  postgres:17
+docker compose run --rm --no-deps ingest migrate
 ```
 
-Pin an exact minor version (`postgres:17.x`) if you want upgrades to be deliberate.
+## Reaching the dashboard
 
-**Option B: an existing Postgres server.** Create a separate login and database, and do not give
-LookalikeLog an admin login:
+The dashboard listens on `127.0.0.1:8430` and has **no login of its own**. Everyone who can open it can
+confirm domains and send reports. Never put it on the internet, and do not change its address to `0.0.0.0`.
 
-```sql
-CREATE ROLE lookalikelog LOGIN PASSWORD '<random password>';
-CREATE DATABASE lookalikelog OWNER lookalikelog;
-REVOKE ALL ON DATABASE lookalikelog FROM PUBLIC;
+- **On the machine itself:** open `http://127.0.0.1:8430`.
+- **With an SSH tunnel:** run `ssh -L 8430:127.0.0.1:8430 <user>@<host>` on your own computer, and open
+  `http://127.0.0.1:8430` there.
+- **With Tailscale** (a private network between your own devices, optional): `tailscale serve` can offer the
+  dashboard with HTTPS inside your private network only.
+
+  ```bash
+  tailscale serve --bg --https=8430 http://127.0.0.1:8430
+  ```
+
+  Then set `WEB_PUBLIC_HOSTNAME=<machine name>.<your tailnet>.ts.net` in `.env` and recreate the dashboard
+  with `docker compose up -d --force-recreate web`. Do **not** use Tailscale Funnel: it makes the dashboard
+  public.
+
+The dashboard refuses a request under a host name that it does not know. This blocks DNS rebinding, an attack
+where a web page tricks your browser into talking to a local service. `WEB_PUBLIC_HOSTNAME` adds names to the
+list. `WEB_ALLOWED_HOSTS` replaces the whole list, so use it only if you need full control.
+
+With `tailscale serve`, the dashboard records the Tailscale login of the person who made each decision. In the
+other two cases it records `local`.
+
+## The VPN for the page fetcher
+
+Only the page fetcher connects to suspicious sites, and only through the VPN container. Choose an exit in
+**Australia**: some phishing sites show nothing to visitors from other countries. All commercial VPN exits and
+all rented servers have addresses that belong to data centres, and some sites hide from those too. The page
+check marks a blank, parked or decoy page as inconclusive. The AI model may still call it parked or benign,
+which lowers the score. So do not read such a page as proof that the site is safe.
+
+### Option A: a commercial VPN
+
+`vpn.env.example` has ready blocks for Mullvad and for ProtonVPN, which needs a paid plan for an Australian
+server. Fill in one block and delete the others. The VPN container is
+[gluetun](https://github.com/qdm12/gluetun); it supports more providers, and its documentation lists the names
+of their settings.
+
+### Option B: your own server as the exit
+
+`scripts/vps-wireguard-setup.sh` turns a fresh Ubuntu 24.04 server into a WireGuard exit. It forwards traffic
+from the tunnel to the internet only. Private, link-local and cloud metadata addresses, and new connections
+from the tunnel to the server itself, are dropped. From the internet, only SSH (port 22) and UDP port 51820
+stay open. Open UDP 51820 in your provider's firewall as well.
+
+The script replaces all firewall rules of that server, so use a server that does nothing else. It does not
+change the SSH settings: turn off password login yourself.
+
+1. Create `vpn.env` and set `GLUETUN_API_KEY` as in
+   [FIRST-RUN.md](FIRST-RUN.md#optional-the-page-fetcher-behind-a-vpn).
+2. Delete the Mullvad block from `vpn.env` and add these lines:
+
+   ```
+   VPN_SERVICE_PROVIDER=custom
+   VPN_TYPE=wireguard
+   WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL=25s
+   ```
+
+3. Run the script over SSH from the LookalikeLog machine. It prints the other `WIREGUARD_...` lines, one of
+   them a private key, so send its output straight into the file:
+
+   ```bash
+   ssh -i ~/.ssh/<your key> <user>@<server address> 'sudo bash -s' < scripts/vps-wireguard-setup.sh >> vpn.env
+   ```
+
+You can run the script again; it keeps the existing keys. Then it adds the same lines to `vpn.env` a second
+time, so delete the doubles. Keep the server patched, and do not connect it to a private network.
+
+### After any change
+
+After a change to the VPN, the fetcher or the firewall, start the stack again and repeat the isolation test:
+
+```bash
+docker compose --env-file .env --env-file vpn.env --profile fetch up -d --build
+./scripts/verify-sandbox.sh
 ```
 
-Then set `DATABASE_URL=postgresql://lookalikelog:<password>@<host>:5432/lookalikelog` in `.env`. Because the
-core services use host networking, `<host>` is resolved from the host itself: `127.0.0.1` for a server on
-the same machine.
+[FETCHER.md](FETCHER.md) describes what is isolated, what the test checks, and what to do when a check fails.
 
-**Option C: managed Postgres.** Works the same way; add `?sslmode=require` (or `verify-full` with your provider's CA
-certificate) to `DATABASE_URL`. Keep the latency low: the ingest service writes every hit as it arrives.
+## Systemd timers
 
-### Backups
+Two timers keep the fetcher safe over time. You need them only if you run the page fetcher.
 
-- Back up the database (`pg_dump -Fc`) regularly. It holds every decision a reviewer made, the reports
-  sent, and the takedown history.
-- Back up `data/screenshots/` if you need screenshots as evidence beyond their 60-day retention.
-- **Never back up `data/czds/`.** The CZDS terms allow keeping only what is needed (see
-  [CZDS.md](CZDS.md)); if it is lost, the next run stores a new baseline.
+**Host firewall.** The rules from `scripts/host-firewall.sh --apply` are lost at a reboot. This installs a
+copy that belongs to `root`, and a timer that sets the rules again at boot and every 15 minutes:
+
+```bash
+sudo ./deploy/install-host-firewall.sh
+```
+
+**Weekly isolation test.** This runs `scripts/verify-sandbox.sh` once a week. Install it as your normal user,
+not with `sudo`. The user must be allowed to run `docker`.
+
+```bash
+./deploy/install-verify-sandbox.sh
+sudo loginctl enable-linger "$USER"     # keeps the timer running while you are logged out
+```
+
+The test stops page fetching for a minute or two. It starts on Sunday at about 16:40 UTC, which is night in
+eastern Australia. For another time, change `OnCalendar=` in
+`deploy/systemd/lookalikelog-verify-sandbox.timer` before you install it.
+
+The test does not read `.env` and expects an exit in Australia. For another country, run
+`systemctl --user edit lookalikelog-verify-sandbox.service` and add these lines, with the same name as in `.env`:
+
+```ini
+[Service]
+Environment="FETCH_EXPECTED_COUNTRY=New Zealand"
+```
+
+If a check fails, the script deletes `data/sandbox_verified.json`. Then `/healthz/sandbox` reports an error,
+and automatic reports stop until the test passes again. The timer keeps the path of your checkout, so install
+it again if you move the folder.
+
+## Monitoring
+
+The dashboard has four addresses for an uptime monitor such as Uptime Kuma. Each one answers 200 when all is
+well and 503 when it is not. They need no token and show no secrets.
+
+| Address | Healthy when |
+|---|---|
+| `/healthz` | `ingest` runs, and wrote to the database in the last 3 minutes |
+| `/healthz/worker` | a background job reported in the last 10 minutes |
+| `/healthz/fetcher` | the page fetcher answers, the VPN is up and the exit is in the expected country |
+| `/healthz/sandbox` | the isolation test passed in the last 9 days |
+
+Without the page fetcher the last two always answer 503, so do not monitor them.
+
+`/healthz` does not prove that certificates arrive: `ingest` also reports when the stream is silent. So watch
+the `certstream` container too, and look at the number of certificates on the Overview page from time to time.
+
+Also watch the free disk space. Compose builds container names from the folder name: in a folder called
+`lookalikelog` they are `lookalikelog-ingest-1`, `lookalikelog-web-1` and so on.
+
+## Backups
+
+- **Back up the database regularly.** It holds every decision, every report and the takedown history. With the
+  Postgres container from the installation guide:
+
+  ```bash
+  ( umask 077; docker exec lookalikelog-db pg_dump -U lookalikelog -Fc lookalikelog > ~/lookalikelog-$(date +%F).dump )
+  ```
+
+  The brackets and `umask 077` make the file readable only for you. To restore it, stop the services that use
+  the database, and start them again afterwards:
+
+  ```bash
+  docker compose --profile bot stop ingest worker web bot
+  docker exec -i lookalikelog-db pg_restore -U lookalikelog -d lookalikelog --clean --if-exists < ~/<file>.dump
+  docker compose up -d
+  docker compose --profile bot up -d     # only with the Telegram bot
+  ```
+
+- **Back up `.env` and `vpn.env`** to a safe place. They contain secrets.
+- **Back up `data/screenshots/` and `data/html/`** if you want to keep the page snapshots. LookalikeLog
+  deletes them after 60 days (`SCREENSHOT_RETENTION_DAYS`), except for those marked as evidence.
+- **`data/certstream/ct_index.json`** holds the position in the CT logs. If it is lost, create it again before
+  you start `certstream`, as in
+  [step 3 of the installation](FIRST-RUN.md#3-create-the-data-folder-and-the-start-position). Otherwise the
+  stream starts at the first entry of every log.
+- **Never back up `data/czds/`.** The terms of ICANN's zone file service limit what you may keep (see
+  [CZDS.md](CZDS.md)). If the folder is lost, the next run starts again from a new base.
 
 ## Updating
+
+Make a database backup first. Then:
 
 ```bash
 git pull
 docker compose up -d --build
-docker compose --env-file .env --env-file vpn.env --profile fetch up -d --build   # if you run the fetcher
-./scripts/verify-sandbox.sh                                                       # after any fetcher, VPN or firewall change
 ```
 
-To build the image from committed files only (so files you are still editing never reach it):
+Changes to the tables are made when the services start. If you use the optional parts, update them too:
+
+```bash
+docker compose --profile bot up -d --build
+docker compose --env-file .env --env-file vpn.env --profile fetch up -d --build
+./scripts/verify-sandbox.sh
+```
+
+If you edit files in the checkout, you can build the app from committed files only:
 
 ```bash
 git archive HEAD | docker build -q -t lookalikelog-app:local - && \
   docker compose up -d --no-build --force-recreate ingest worker web
 ```
 
-## The VPN for the page fetcher
+A new major version of Postgres cannot read the files of an older one. Stay on `postgres:17`, or move the data
+with a dump and a restore.
 
-The fetcher is the only component that visits suspicious sites, and it can only reach the internet
-through the VPN container (gluetun). Choose an **Australian** exit: phishing kits aimed at Australians
-often show nothing to visitors from other countries. Datacenter exits (all commercial VPN relays, and any
-VPS) are also filtered by some kits; those snapshots are recorded as inconclusive.
+## Publishing the blocklist
 
-### Option A: a commercial VPN
+The worker builds the blocklist files in `data/blocklist/` and never publishes them.
+`scripts/publish-blocklist.sh` copies them into a git repository of yours, commits them and pushes. That makes
+the list public, so decide on the terms first. The script refuses to run until you have:
 
-`vpn.env.example` has ready blocks for Mullvad and ProtonVPN (a paid plan; the free tier has no Australian
-server). gluetun supports many other providers; see its documentation for the variable names.
-
-```bash
-cp vpn.env.example vpn.env && chmod 600 vpn.env
-openssl rand -hex 24          # paste as GLUETUN_API_KEY
-$EDITOR vpn.env               # fill ONE provider block, delete the others
-```
-
-### Option B: your own VPS as the exit
-
-`scripts/vps-wireguard-setup.sh` turns a fresh Ubuntu 24.04 VPS (in Australia) into a WireGuard exit that
-forwards the tunnel to the internet only: traffic from the tunnel to private, CGNAT, link-local (cloud
-metadata) and loopback addresses, and new connections to the VPS itself, are dropped. SSH (key only) and
-UDP 51820 are the only inbound ports. Allow UDP 51820 in your cloud provider's firewall as well.
-
-Run it from the LookalikeLog host, never by pasting it into the VPS. It prints the `WIREGUARD_*` lines for
-`vpn.env`, including a private key, so send its output straight into the file instead of to the screen:
+- set `BLOCKLIST_LICENSE` in `.env` and recreated `worker` and `web`, so that the files state a licence
+- made a separate repository for the list, and cloned it to this machine
 
 ```bash
-cp vpn.env.example vpn.env && chmod 600 vpn.env
-$EDITOR vpn.env      # set GLUETUN_API_KEY, delete the Mullvad block, add:
-                     #   VPN_SERVICE_PROVIDER=custom
-                     #   VPN_TYPE=wireguard
-                     #   WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL=25s
-ssh -i ~/.ssh/<your key> <user>@<vps address> 'sudo bash -s' < scripts/vps-wireguard-setup.sh >> vpn.env
+BLOCKLIST_PUBLISH_CONFIRMED=yes BLOCKLIST_GIT_DIR=/path/to/blocklist-repo ./scripts/publish-blocklist.sh
 ```
 
-The script is idempotent: re-running it keeps the existing keys. Keep the VPS patched, do not run other
-services on it, and do not make it a subnet router for any private network.
+Remember that the files also contain domains that no person has reviewed, if their combined score is 90 or more
+and the AI model calls them phishing.
 
-### Start and verify
+## Costs
+
+LookalikeLog needs no paid service. These optional parts can cost money:
+
+- **AI.** You pay Anthropic for each call. Before each call, LookalikeLog reserves a high estimate of its cost
+  against two limits: `AI_DAILY_BUDGET_USD` (1.60) and `AI_MONTHLY_BUDGET_USD` (48). The database keeps the
+  count, so several processes cannot overspend together. At a limit, AI calls stop until the next day or month
+  (UTC), and everything else keeps working. Checks by name alone use at most a quarter of the daily limit. The
+  `/ai` page shows the cost of each call.
+- **VPN.** A subscription, or a small server if you run your own exit.
+
+Also plan for **disk space**. Screenshots and HTML snapshots grow with the number of domains. Below 10 GB of
+free space (`FETCH_MIN_FREE_GB`) no new snapshot files are written. ICANN zone files, if you use them, need
+several GB while they are processed.
+
+## Upgrading from CyberCheck
+
+The project was called CyberCheck before. An existing installation keeps its data, but some names have
+changed. Do the steps in this order.
+
+**What you must not change.** Your database, its login and its Docker volume keep their old names
+(`cybercheck`, `cybercheck-db`), and `DATABASE_URL` in `.env` stays as it is. Do not run the `docker run`
+command of the installation guide: it would create a second, empty database. `CYBERCHECK_DATA_DIR` still
+works, so you do not have to rename it. If `LOOKALIKELOG_DATA_DIR` is set too, the new name wins.
+
+**Keep the folder name.** Docker Compose uses the name of the folder as the project name. Update the checkout
+that you have, and do not make a second one beside it: both would want the same ports.
+
+1. Make a database backup. If you do not use the Postgres container, use the tool of your own server.
+
+   ```bash
+   ( umask 077; docker exec cybercheck-db pg_dump -U cybercheck -Fc cybercheck > ~/cybercheck-before-rename.dump )
+   ```
+
+2. Set the new address of the repository and get the new code:
+
+   ```bash
+   git remote set-url origin https://github.com/AR13X3/lookalikelog.git
+   git pull
+   ```
+
+3. Build the new images while the old containers still run. This keeps the break short.
+
+   ```bash
+   docker compose build
+   docker compose --env-file .env --env-file vpn.env --profile fetch build    # only with the page fetcher
+   ```
+
+4. Open `.env` and look for comments behind empty settings. Older versions of `.env.example` had them, for
+   example `REPORTER_EMAIL=   # role mailbox ...`, and Docker Compose can read such a comment as the value.
+   Delete these comments. If `FETCHER_TOKEN` had one and you use the page fetcher, set a new token, because the
+   comment is public:
+
+   ```bash
+   sed -i "s|^FETCHER_TOKEN=.*|FETCHER_TOKEN=$(openssl rand -hex 24)|" .env
+   ```
+
+5. Start the new version. Compose replaces the old containers.
+
+   ```bash
+   docker compose up -d
+   docker compose --profile bot up -d                                          # only with the Telegram bot
+   docker compose --env-file .env --env-file vpn.env --profile fetch up -d     # only with the page fetcher
+   ```
+
+6. With the page fetcher, install the timers again if you used them, and repeat the isolation test. The two
+   install scripts remove the old `cybercheck-...` units themselves.
+
+   ```bash
+   sudo ./deploy/install-host-firewall.sh
+   ./deploy/install-verify-sandbox.sh
+   ./scripts/verify-sandbox.sh
+   ```
+
+7. Check the services. Allow two minutes after the start. Then look at the number of certificates on the
+   Overview page.
+
+   ```bash
+   curl http://127.0.0.1:8430/healthz
+   curl http://127.0.0.1:8430/healthz/worker
+   ```
+
+8. Check the blocklist files. Their title has changed, so the worker writes them again at the next build,
+   within about ten minutes. You can also press **Rebuild now** on `/blocklist`. Until then
+   `scripts/publish-blocklist.sh` refuses the old files.
+
+   ```bash
+   head -1 data/blocklist/hosts.txt     # must contain "LookalikeLog"
+   ```
+
+9. When everything works, remove the old images:
+
+   ```bash
+   docker image rm cybercheck-app:local cybercheck-fetcher:local
+   ```
+
+**If you want to rename the folder,** stop the containers under the old name first. Leave out the fetcher or
+bot options if you do not use those parts. Then rename the folder, start again as in step 5, and run
+`./deploy/install-verify-sandbox.sh` again, because the timer keeps the old path.
 
 ```bash
-./scripts/host-firewall.sh --apply                                   # host rules for the fetcher's bridge
-docker compose --env-file .env --env-file vpn.env --profile fetch up -d --build
-./scripts/verify-sandbox.sh
+docker compose --env-file .env --env-file vpn.env --profile fetch --profile bot down
 ```
 
-`verify-sandbox.sh` checks, from inside the containers, that the fetcher cannot reach the local network,
-the host, Postgres or the VPN control server; that its traffic leaves through the VPN from the expected
-country; that Chromium's sandbox is on; and that nothing leaves when the VPN drops. On success it writes
-`data/sandbox_verified.json`, which automatic reporting requires to be at most 30 days old. Read
-[FETCHER.md](FETCHER.md) for what is isolated and how, and what to do when a check fails.
+**Other things to check:**
 
-## Reaching the dashboard
-
-The dashboard listens on `127.0.0.1:8430` and has **no login of its own**. Anyone who can reach it can
-confirm domains and send reports, so never expose it to the internet. Ways to reach it:
-
-- **On the host itself:** `http://127.0.0.1:8430`.
-- **SSH tunnel:** `ssh -L 8430:127.0.0.1:8430 <user>@<host>`, then open `http://127.0.0.1:8430` locally.
-- **Tailscale (optional):** keep the dashboard on loopback and let `tailscale serve` proxy it with HTTPS
-  inside your tailnet only:
-
-  ```bash
-  tailscale serve --bg --https=8430 http://127.0.0.1:8430
-  ```
-
-  Then set `WEB_PUBLIC_HOSTNAME=<machine name>.<your tailnet>.ts.net` in `.env` and recreate the `web`
-  service, so the dashboard accepts that `Host` header (it refuses unknown hosts to block DNS
-  rebinding). `tailscale serve` adds a `Tailscale-User-Login` header, which the dashboard records as the
-  reviewer. Do **not** use Tailscale Funnel: that makes the dashboard public.
-
-Use `WEB_ALLOWED_HOSTS` instead of `WEB_PUBLIC_HOSTNAME` only if you need full control of the allowed
-`Host` values (each entry with an explicit port).
-
-## systemd units (deploy/)
-
-Two units keep the fetcher's safety checks in place. Both are only needed if you run the fetcher.
-
-**Host firewall** (root). `scripts/host-firewall.sh --apply` is not persistent; this installs a root-owned
-copy and a timer that re-applies the rules at boot and every 15 minutes:
-
-```bash
-sudo ./deploy/install-host-firewall.sh
-```
-
-**Weekly isolation test** (user unit). Runs `scripts/verify-sandbox.sh` once a week. If a test fails,
-the script deletes `data/sandbox_verified.json`, which turns `/healthz/sandbox` red and switches automatic
-reporting off until a test passes again. The install script fills in your checkout's path; run it as your
-normal user, not with `sudo`:
-
-```bash
-./deploy/install-verify-sandbox.sh
-sudo loginctl enable-linger "$USER"     # run the timer while you are logged out
-```
-
-The user needs to be in the `docker` group. The test pauses fetching for a minute or two, so the timer
-runs at night in eastern Australia; change `OnCalendar=` in `deploy/systemd/lookalikelog-verify-sandbox.timer`
-to a quiet hour for you before installing.
-
-## Monitoring
-
-The dashboard has health endpoints for any uptime monitor. Each answers 200 when healthy and 503
-otherwise, and none needs a token or returns secrets:
-
-| Endpoint | Healthy when |
-|---|---|
-| `/healthz` | the ingest service wrote a heartbeat in the last 3 minutes |
-| `/healthz/worker` | a worker job reported in the last 10 minutes |
-| `/healthz/fetcher` | the fetcher answers, the VPN is up and the exit country matches |
-| `/healthz/sandbox` | `verify-sandbox.sh` passed in the last 9 days |
-
-Also watch the containers themselves (`docker compose ps`) and free disk space.
-
-## Optional features
-
-- **AI judge:** `./scripts/set-ai-key.sh` puts an Anthropic API key into `.env` without showing it.
-  Spending stops at `AI_DAILY_BUDGET_USD` and `AI_MONTHLY_BUDGET_USD`.
-- **Reporting:** stays in `review` mode by default. Read [REPORTING.md](REPORTING.md) before setting
-  `REPORTER_EMAIL` (a role mailbox on a domain you own, not a personal address) or SMTP settings. Some
-  SMTP servers add your public IP address to the message headers; use one that does not, or send from
-  your own mail client.
-- **CZDS** (zone files for generic TLDs such as `.top` and `.xyz`): apply for access at ICANN, then see
-  [CZDS.md](CZDS.md). Read the terms section before turning it on.
-- **Telegram bot:** set `TELEGRAM_BOT_TOKEN` and run `docker compose --profile bot up -d`. New chats wait
-  for approval on the dashboard's `/bot` page.
-- **Publishing the blocklist:** the files are built in `data/blocklist/` but never published
-  automatically. `scripts/publish-blocklist.sh` pushes them to a git repository you choose, and refuses to
-  run until you opt in and set a blocklist licence. Publishing makes the list public; decide on hosting
-  and terms first.
+- Your own scripts that call `python -m cybercheck`, or that use the image name `cybercheck-app:local`, need
+  the new names `lookalikelog` and `lookalikelog-app:local`.
+- Report drafts that were written before the upgrade keep the old name in their text. Edit them before you
+  send them.
+- If `.env` sets `REPORTER_NAME`, that name stays in new reports. Without it the name is now `LookalikeLog`.
+- The display name of a Telegram bot is set in BotFather, so change it there.

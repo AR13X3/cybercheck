@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Security problems go through private reporting instead (see SECURITY.md).
+        Thanks for the report. Security problems go through private reporting instead: see
+        [SECURITY.md](https://github.com/AR13X3/lookalikelog/blob/main/.github/SECURITY.md).
 
         **Before posting logs or screenshots, remove secrets** (API keys, tokens, passwords, VPN keys,
         `DATABASE_URL`), your own hostnames and IP addresses, and any personal data. Defang phishing URLs:

@@ -18,7 +18,7 @@ gluetun_common_env:
   # FIREWALL_ENABLED_DISABLING_IT_SHOOTS_YOU_IN_YOUR_FOOT: never set to off.
   DNS_SERVER: "on"
   DNS_UPSTREAM_RESOLVER_TYPE: "dot"
-  DNS_UPSTREAM_RESOLVERS: "cloudflare,quad9"
+  DNS_UPSTREAM_RESOLVERS: "cloudflare,google"   # unfiltered; Quad9 blocks phishing domains
   DNS_KEEP_NAMESERVER: "off"
   DNS_BLOCK_IP_PREFIXES: "100.64.0.0/10,0.0.0.0/8"   # built-in rebinding protection doesn't cover these
   BLOCK_MALICIOUS: "off"           # on by default; would hide phishing domains
@@ -94,7 +94,7 @@ gluetun_firewall_notes: |
 
 expose_port_notes: |
   - Publish the fetcher API on the gluetun service only: ports: ["127.0.0.1:<free port>:<api port>/tcp"]. The wiki example binds all interfaces,
-    so always add 127.0.0.1. Pick a free port with `ss -tln`; the ports listed in CLAUDE.md are taken.
+    so always add 127.0.0.1. Pick a free port with `ss -tln`.
   - The fetcher has network_mode: "service:gluetun" and no ports or networks of its own. It shares gluetun's resolv.conf, hosts and hostname files.
   - FIREWALL_INPUT_PORTS isn't needed for Docker port publishing (gluetun accepts all input on eth0 to the local subnet); the wiki says it seems needed for Kubernetes sidecars.
   - Docker 28.0.0+ blocks neighbor hosts from reaching ports mapped on loopback.

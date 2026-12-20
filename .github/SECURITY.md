@@ -46,7 +46,7 @@ In scope, with examples of what we want to hear about:
   fetcher getting hold of app secrets.
 - **Prompt injection into decisions or reports** (`lookalikelog/ai/`, `lookalikelog/reporting/`,
   `lookalikelog/confidence.py`): page content or domain names that make the AI verdict, a report draft or
-  the final score say something the evidence does not support, that get a legitimate site reported or
+  the combined score say something the evidence does not support, that get a legitimate site reported or
   blocklisted, that slip a recipient or URL into a report, or that bypass the rules for automatic
   reports.
 - **Credential and secret handling**: secrets in logs, in the dashboard, in error messages, in reports,
@@ -62,7 +62,7 @@ Out of scope:
 - Vulnerabilities in third-party software (Chromium, gluetun, Playwright, Postgres, Python packages)
   unless our configuration makes them exploitable. Please report those upstream.
 - A dashboard you exposed to the internet yourself. It has no login by design and must stay private
-  (see [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md)).
+  (see [docs/SELF-HOSTING.md](../docs/SELF-HOSTING.md#reaching-the-dashboard)).
 - Detection gaps (a phishing site LookalikeLog missed) and false positives. Those are ordinary issues: use
   the "False positive or missed phishing" issue form.
 - Missing security headers or best-practice findings without a demonstrated impact.
