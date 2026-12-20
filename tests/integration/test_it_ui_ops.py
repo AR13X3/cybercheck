@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from cybercheck.web import app as app_mod
+from lookalikelog.web import app as app_mod
 
 from test_it_web import (REVIEWER, WL, StubTelegram, call, client, confirm, get, one, post,  # noqa: F401
                          redirect, sql, tg_update, world)
@@ -209,7 +209,7 @@ def test_czds_page_zone_states(world, client):
 # ---- bot --------------------------------------------------------------------------------------------------
 
 def test_bot_page_puts_waiting_chats_first(world, client):
-    from cybercheck import bot as botmod
+    from lookalikelog import bot as botmod
     b = botmod.Bot(StubTelegram(), watchlist=WL, ai_on=False)
     stranger = {"id": 6660001, "type": "private", "first_name": "Kim", "username": "kim_<b>au</b>"}
     call(client, b.handle_update, tg_update(101, stranger, "hello"))

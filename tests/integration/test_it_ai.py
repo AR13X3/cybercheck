@@ -1,13 +1,13 @@
-"""Integration tests for the AI group (cybercheck/ai, cybercheck/jobs/judge.py, cybercheck/confidence.py)
+"""Integration tests for the AI group (lookalikelog/ai, lookalikelog/jobs/judge.py, lookalikelog/confidence.py)
 against the disposable Postgres (scripts/it-postgres.sh). The database is real; only the network is fake:
 
 - the Anthropic API: the real SDK client talks to an httpx2 MockTransport that answers like the Messages API
   (structured JSON output, thinking block, usage numbers with cache reads/writes, refusals with stop_details,
   429 / 400 / 529 error bodies, read timeouts and failed connects);
 - the fetcher: a fake FetchClient returning the fetcher's JSON, so pages are stored by the fetch job's own
-  save path (cybercheck.jobs.fetch.process_domain -> Store.save_page, screenshots written to a temp data dir).
+  save path (lookalikelog.jobs.fetch.process_domain -> Store.save_page, screenshots written to a temp data dir).
 
-Domains are stored with cybercheck.store.store_hit from real watchlist hits. Time passing is simulated only
+Domains are stored with lookalikelog.store.store_hit from real watchlist hits. Time passing is simulated only
 by moving timestamps back (fetched_at, ai_judged_at, first_seen, ai_calls.at)."""
 from __future__ import annotations
 
@@ -25,12 +25,12 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from cybercheck import config, confidence, db
-from cybercheck.ai import api, budget, client, pricing, prompts
-from cybercheck.jobs import fetch, judge
-from cybercheck.scoring import default_watchlist
-from cybercheck.store import store_hit
-from cybercheck.worker import JobContext
+from lookalikelog import config, confidence, db
+from lookalikelog.ai import api, budget, client, pricing, prompts
+from lookalikelog.jobs import fetch, judge
+from lookalikelog.scoring import default_watchlist
+from lookalikelog.store import store_hit
+from lookalikelog.worker import JobContext
 
 UTC = timezone.utc
 LOG = logging.getLogger("test_it_ai")
@@ -83,7 +83,7 @@ def default_answer(body: dict) -> dict:
     if kind == "report":
         dom = re.search(r"Phishing domain: (\S+)", text).group(1)
         return {"body": f"Hello,\n\nThe domain {dom} hosts a phishing page that copies an Australian bank's sign-in "
-                        "page and collects customers' passwords. Please suspend the domain.\n\nRegards,\nCyberCheck"}
+                        "page and collects customers' passwords. Please suspend the domain.\n\nRegards,\nLookalikeLog"}
     return {"explanation": "This is a scam. The link goes to commbank-verify.top, which is not a CommBank site. "
                            "Don't sign in there; report the message to Scamwatch and delete it."}
 
@@ -303,7 +303,7 @@ def snapshot(host: str, *, path: str = "/login", final_host: str | None = None, 
 
 
 class FakeFetcher:
-    """Stands in for cybercheck.fetch_client.FetchClient (the sandboxed fetcher's HTTP API)."""
+    """Stands in for lookalikelog.fetch_client.FetchClient (the sandboxed fetcher's HTTP API)."""
 
     def __init__(self, by_profile: dict):
         self.by_profile = by_profile
@@ -1323,8 +1323,8 @@ def test_draft_report_records_its_call_and_rejects_unknown_addresses(claude):
 
 
 def test_ai_dashboard_queries_run_on_real_rows(claude):
-    """cybercheck/web/pages_ai.py is not in this group, but it reads what this group writes."""
-    from cybercheck.web import pages_ai
+    """lookalikelog/web/pages_ai.py is not in this group, but it reads what this group writes."""
+    from lookalikelog.web import pages_ai
 
     async def body():
         host = "auspost-redelivery.info"
@@ -1634,7 +1634,7 @@ def test_budget_days_and_months_are_utc_whatever_the_session_time_zone(claude, m
     (date_trunc(..., 'UTC')); under a UTC session (the disposable server's default) a date_trunc without 'UTC'
     gives the same answer, so this runs every query under Australia/Sydney (UTC+10/+11) instead."""
     url = config.settings().database_url
-    monkeypatch.setenv("CYBERCHECK_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
+    monkeypatch.setenv("LOOKALIKELOG_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
     setenv(monkeypatch, DATABASE_URL=url + "?options=-c%20TimeZone%3DAustralia%2FSydney")
 
     async def body():

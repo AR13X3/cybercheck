@@ -1,5 +1,5 @@
-"""Integration tests for the fetch group (cybercheck/jobs/fetch.py, cybercheck/jobs/retention.py,
-cybercheck/fetch_client.py, cybercheck/pagefeatures.py) against a real Postgres 17 (scripts/it-postgres.sh).
+"""Integration tests for the fetch group (lookalikelog/jobs/fetch.py, lookalikelog/jobs/retention.py,
+lookalikelog/fetch_client.py, lookalikelog/pagefeatures.py) against a real Postgres 17 (scripts/it-postgres.sh).
 
 Only the network is fake. The fetcher API is an httpx.MockTransport behind the real FetchClient, so the
 client's own health / fault / unavailable logic runs too, and it answers with the JSON fetcher/app.py
@@ -29,11 +29,11 @@ import httpx
 import pytest
 from PIL import Image
 
-from cybercheck import config, db, fetch_client
-from cybercheck.jobs import fetch, retention
-from cybercheck.scoring import default_watchlist
-from cybercheck.store import store_hit
-from cybercheck.worker import JobContext
+from lookalikelog import config, db, fetch_client
+from lookalikelog.jobs import fetch, retention
+from lookalikelog.scoring import default_watchlist
+from lookalikelog.store import store_hit
+from lookalikelog.worker import JobContext
 
 UTC = timezone.utc
 FETCHER_HOST = "fetcher.it.invalid"
@@ -183,7 +183,7 @@ def files_under(data_dir: Path) -> set[str]:
 async def set_status(domain_id: int, status: str, note: str = "") -> None:
     """The dashboard's own POST /domain/{id}/status handler (a reviewer's decision)."""
     from starlette.requests import Request
-    from cybercheck.web import app as webapp
+    from lookalikelog.web import app as webapp
     scope = {"type": "http", "method": "POST", "path": f"/domain/{domain_id}/status", "query_string": b"",
              "headers": [(b"host", b"127.0.0.1:8430"), (b"origin", b"http://127.0.0.1:8430"),
                          (b"tailscale-user-login", b"reviewer@example.org")],
@@ -529,7 +529,7 @@ def test_first_round_stores_snapshots_files_features_and_goes_live(fetcher, _env
         assert events(did, "went_live") == [{"kind": "went_live", "detail": {"from": "unknown"}}]
 
         # the dashboard serves the stored path as an image
-        from cybercheck.web import app as webapp
+        from lookalikelog.web import app as webapp
         resp = await webapp.screenshot(rows[0]["id"])
         assert Path(resp.path) == (data_dir / rows[0]["screenshot_path"]).resolve()
 
@@ -1020,7 +1020,7 @@ def test_hostile_fetcher_json_is_stored_safely(fetcher, _env):
         fetcher.health_body = {**fetcher.health_body, "egress_country": "AU\x00", "error": "\ud800"}
         out = await fetch.run_once(ctx())
         assert out["failed"] == 0 and out["fetched"] == 1 and out["egress_country"] == "AU"
-        # the worker stores each run's result as the job status (cybercheck/worker.py)
+        # the worker stores each run's result as the job status (lookalikelog/worker.py)
         async with (await db.pool()).connection() as conn:
             await db.kv_set(conn, "job:fetch", {"ok": True, "result": out})
         assert q1("SELECT value FROM kv WHERE key = 'job:fetch'")["value"]["result"]["egress_country"] == "AU"
@@ -1379,7 +1379,7 @@ def test_a_round_that_fails_to_save_leaves_no_rows_and_retries_do_not_pile_up(fe
     data_dir = _env
 
     async def body():
-        from cybercheck.jobs import judge
+        from lookalikelog.jobs import judge
         host = "mygov-secure-login.xyz"
         did = await seed(host, tier="high")
         fetcher.sites[host] = lambda url, profile: loaded(url, profile, title="myGov - Sign in")
@@ -1476,7 +1476,7 @@ def test_identity_field_is_stored_in_the_shape_judge_reads(fetcher):
     """has_identity_field has no column: it lives in pages.features, and judge/confidence read it with
     features -> 'has_identity_field' = 'true'::jsonb. The fetch job must store a jsonb boolean there."""
     async def body():
-        from cybercheck.jobs import judge
+        from lookalikelog.jobs import judge
         host = "mygov-secure-login.xyz"
         did = await seed(host, tier="high")
         forms = [{"action": "/verify.php", "method": "post", "has_password": False, "has_otp": False,
@@ -1563,8 +1563,8 @@ def test_a_non_utc_session_timezone_changes_nothing(fetcher, it_db):
     offset. Schedules, the failure streak and the retention cut-off must be unaffected."""
     name = it_db.rsplit("/", 1)[1]
     import os
-    old_opts = os.environ.get("CYBERCHECK_DB_OPTIONS")
-    os.environ["CYBERCHECK_DB_OPTIONS"] = ""             # turn off db.py's UTC pin: prove the code holds without it
+    old_opts = os.environ.get("LOOKALIKELOG_DB_OPTIONS")
+    os.environ["LOOKALIKELOG_DB_OPTIONS"] = ""             # turn off db.py's UTC pin: prove the code holds without it
 
     def set_tz(tz):
         with db.connect_sync() as c:
@@ -1600,9 +1600,9 @@ def test_a_non_utc_session_timezone_changes_nothing(fetcher, it_db):
     finally:
         set_tz("DEFAULT")
         if old_opts is None:
-            os.environ.pop("CYBERCHECK_DB_OPTIONS", None)
+            os.environ.pop("LOOKALIKELOG_DB_OPTIONS", None)
         else:
-            os.environ["CYBERCHECK_DB_OPTIONS"] = old_opts
+            os.environ["LOOKALIKELOG_DB_OPTIONS"] = old_opts
 
 
 def test_sessions_are_pinned_to_utc_by_default(fetcher, it_db):

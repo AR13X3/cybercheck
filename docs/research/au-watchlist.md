@@ -1,6 +1,6 @@
 # Australian brand watchlist (verified, 2026-11-15)
 
-This is a fact-check of the earlier "au-watchlist" research for CyberCheck, which looks for phishing domains that impersonate Australian brands. On 2026-11-15 I re-checked every medium- or low-confidence claim, every domain in the allowlist, and every claim the recommendation depends on.
+This is a fact-check of the earlier "au-watchlist" research for LookalikeLog, which looks for phishing domains that impersonate Australian brands. On 2026-11-15 I re-checked every medium- or low-confidence claim, every domain in the allowlist, and every claim the recommendation depends on.
 
 The machine-readable list is `au-watchlist.yaml`, next to this file. It has 80 brands, 162 official domains, 39 uncertain domains, 108 bait words, 23 Australian-context tokens and 30 suspicious TLDs, and it passes PyYAML.
 

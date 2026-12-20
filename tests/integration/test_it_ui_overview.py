@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from cybercheck.web import pages_live
+from lookalikelog.web import pages_live
 from test_it_web import HOSTS, client, get, one, post, sql, world  # noqa: F401  (fixtures used by name)
 
 

@@ -1,4 +1,4 @@
--- CyberCheck core schema. Modules add their own numbered migrations (see docs/ARCHITECTURE.md).
+-- LookalikeLog core schema. Modules add their own numbered migrations (see docs/ARCHITECTURE.md).
 
 CREATE TABLE IF NOT EXISTS domains (
     id                    bigserial PRIMARY KEY,

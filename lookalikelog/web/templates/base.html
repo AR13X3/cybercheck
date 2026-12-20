@@ -1,0 +1,165 @@
+<!doctype html>
+{#- The shell: one white window on a grey page, holding a light grey sidebar (wordmark, search, nav, health, AI
+    spend) and the main area. On phones the sidebar is a drawer (#cc-nav): without JS the Menu link targets it and :target
+    opens it; app.js turns the link into a toggle. On wide screens the sidebar can collapse to an icon rail; the
+    choice lives in the cc_rail cookie so the server renders it and the page never jumps. No inline style or
+    script anywhere (CSP). -#}
+{%- set cur = request.url.path if request is defined and request else '' -%}
+{%- set st = status_line() -%}
+{%- set ng = nav_groups(cur) -%}
+{%- set sum = status_summary(st) -%}
+{#- the collapsed sidebar and the phone bar only have room for a mark: its tooltip says what needs attention -#}
+{%- set health_tip %} data-tip="{{ sum.text }}"{% if sum.detail %} data-tip-sub="{{ sum.detail }}" tabindex="0"{% endif %}{% endset -%}
+{%- set rail = request is defined and request and request.cookies.get('cc_rail') == '1' -%}
+<html lang="en"{% if rail %} class="rail"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="same-origin">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>{% block title %}LookalikeLog{% endblock %}</title>
+<link rel="preload" href="/static/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ asset('app.css') }}">
+<link rel="icon" href="{{ asset('mark.svg') }}" type="image/svg+xml">
+{% block head %}{% endblock %}
+<script src="{{ asset('app.js') }}" defer></script>
+</head>
+<body class="{% block body_class %}{% endblock %}" data-page="{% block page_id %}{% endblock %}">
+<a class="skip-link" href="#main">Skip to content</a>
+
+{#- One icon sprite for the whole page: <svg class="ico"><use href="#i-shield"/></svg> (ui.icon does this).
+    Not display:none, because a pattern defined in a hidden SVG does not paint. Badge icons are solid shapes in
+    currentColor whose cut-outs (.cut) take the colour they sit on (--cut); UI icons are 1.6 px strokes. -#}
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    {#- the faint diagonal hatch under a chart line -#}
+    <pattern id="cc-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="hatch" d="M0 0v5" stroke-width="1"/></pattern>
+  </defs>
+  {#- badge shapes (solid) -#}
+  <symbol id="i-shield" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.6 19.4 5.4v6c0 4.9-3.2 8.5-7.4 10-4.2-1.5-7.4-5.1-7.4-10v-6Z"/><path fill="none" class="cut" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m8.7 12 2.3 2.3 4.3-4.5"/></symbol>
+  <symbol id="i-danger" viewBox="0 0 24 24"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 3.4 21.2 19.6H2.8Z"/><path class="cut" stroke-width="2.1" stroke-linecap="round" d="M12 9.6v4.3"/><circle cx="12" cy="16.9" r="1.15" class="cut-f"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6" fill="currentColor"/><path class="cut" stroke-width="2.1" stroke-linecap="round" d="M12 7.2v5.6"/><circle cx="12" cy="16.4" r="1.15" class="cut-f"/></symbol>
+  <symbol id="i-unknown" viewBox="0 0 24 24"><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="4.2" fill="currentColor"/><path class="cut" stroke-width="2" stroke-linecap="round" d="m9 9 6 6m0-6-6 6"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.8c.7 5.2 3.9 8.5 9.2 9.2-5.3.7-8.5 3.9-9.2 9.2-.7-5.3-3.9-8.5-9.2-9.2 5.3-.7 8.5-4 9.2-9.2Z"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-opacity=".55"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.6" fill="currentColor"/><path fill="none" class="cut" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" d="m7.8 12.2 2.9 2.9 5.6-5.8"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path fill="currentColor" d="M6.5 2.8h7.4l4.6 4.6v12a1.8 1.8 0 0 1-1.8 1.8H6.5a1.8 1.8 0 0 1-1.8-1.8V4.6a1.8 1.8 0 0 1 1.8-1.8Z"/><path fill="none" class="cut" stroke-width="1.8" stroke-linecap="round" d="M8.4 12.4h7.2M8.4 16h5"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></symbol>
+  {#- UI icons (strokes) -#}
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="6.4"/><path d="m16 16 4.4 4.4"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="6" width="18.8" height="12" rx="3"/><path d="M6.6 10h.01M10 10h.01M13.6 10h.01M17.2 10h.01M8 14.2h8"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 14 5-5 5 5"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m14 7-5 5 5 5"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m10 7 5 5-5 5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l3 2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.6 8.6 4.8L12 13.2 3.4 8.4Z"/><path d="m3.4 12.4 8.6 4.8 8.6-4.8M3.4 16.2 12 21l8.6-4.8"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.4h16l-6.2 7.2v5.8L10.2 20v-7.4Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6.5v11M15 6.5v11"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8.2 5.8 18.4 12 8.2 18.2Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2M19.6 4.6v4.2h-4.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.5 12h13"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.4 4 4 8-8.4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.4-6 4.4 12 2.4-6H21"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 7h11M9 12h11M9 17h11M4.6 7h.01M4.6 12h.01M4.6 17h.01"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="1.5"/><circle cx="12" cy="6" r="1.5"/><circle cx="18" cy="6" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="12" cy="18" r="1.5"/><circle cx="18" cy="18" r="1.5"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.4" width="16" height="14.6" rx="3"/><path d="M4 10h16M8.4 3.4v3.6m7.2-3.6v3.6"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5.6M6.6 11 12 5.6l5.4 5.4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="8.4" y="8.4" width="11.4" height="11.4" rx="2.6"/><path d="M15.6 8.4V6.8a2.6 2.6 0 0 0-2.6-2.6H6.8a2.6 2.6 0 0 0-2.6 2.6V13a2.6 2.6 0 0 0 2.6 2.6h1.6"/></symbol>
+  {#- section icons (sidebar, page headers) -#}
+  <symbol id="i-overview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V14M9.3 19.5V9.5M14.6 19.5v-6M20 19.5V5"/><path d="m4 10.5 5.3-5 5.3 5 5.4-6" stroke-opacity=".55"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13.6 6.3 6.3A2 2 0 0 1 8.2 5h7.6a2 2 0 0 1 1.9 1.3L20 13.6V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 13.6h4.3l1.3 2.4h4.8l1.3-2.4H20"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M3.6 12h16.8M12 3.6c2.3 2.5 3.4 5.3 3.4 8.4s-1.1 5.9-3.4 8.4c-2.3-2.5-3.4-5.3-3.4-8.4S9.7 6.1 12 3.6Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 3.6 3.6 10.3l6.7 3.4 3.4 6.7Z"/><path d="m20.4 3.6-10.1 10.1"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.4"/><path d="m6.1 6.1 11.8 11.8"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 20.6V4.4"/><path d="M5.6 5h11.6l-2.4 4.2 2.4 4.2H5.6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.6c.6 4.4 3.6 7.6 8.4 8.4-4.8.8-7.8 4-8.4 8.4-.6-4.4-3.6-7.6-8.4-8.4 4.8-.8 7.8-4 8.4-8.4Z"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6.2" rx="7.2" ry="2.6"/><path d="M4.8 6.2v11.6c0 1.4 3.2 2.6 7.2 2.6s7.2-1.2 7.2-2.6V6.2M4.8 12c0 1.4 3.2 2.6 7.2 2.6s7.2-1.2 7.2-2.6"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 7a2.6 2.6 0 0 1 2.6-2.6h10A2.6 2.6 0 0 1 19.6 7v6.6a2.6 2.6 0 0 1-2.6 2.6h-5.6L7 19.8v-3.6a2.6 2.6 0 0 1-2.6-2.6Z"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="3.4"/><path d="M9.4 4.6v14.8"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.6h5.4V10M10 19.4H4.6V14M19.4 4.6l-6 6M4.6 19.4l6-6"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18.4" r="1.5"/></symbol>
+</svg>
+
+<div class="app">
+  {#- phones: wordmark, overall health and the Menu button that opens the sidebar as a drawer -#}
+  <header class="mobilebar">
+    <a class="brand brand--bar" href="/" aria-label="LookalikeLog overview">{% include "_brand_mark.html" %}<span class="brand-name">LookalikeLog</span></a>
+    <span class="health-pip health-pip--{{ sum.tone }}" data-health-pip role="img" aria-label="Health: {{ sum.text }}{% if sum.detail %} ({{ sum.detail }}){% endif %}"{{ health_tip }}></span>
+    <a class="menu-btn" href="#cc-nav" aria-controls="cc-nav" data-menu-toggle><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg><span class="menu-btn-text">Menu</span></a>
+  </header>
+
+  <aside class="sidebar" id="cc-nav" aria-label="Sidebar">
+    <div class="side-head">
+      <a class="brand" href="/" aria-label="LookalikeLog overview">
+        {% include "_brand_mark.html" %}
+        <span class="brand-name">LookalikeLog</span>
+      </a>
+    </div>
+
+    <form class="search-pill side-search" method="get" action="/domains" role="search">
+      <svg class="ico search-ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
+      <label class="visually-hidden" for="cc-search">Search domains</label>
+      <input class="search-input" type="search" id="cc-search" name="q" placeholder="Search domains" autocomplete="off" maxlength="300" data-global-search>
+      <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      <button class="search-go" type="submit" aria-label="Search" title="Search"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-up"/></svg></button>
+    </form>
+
+    <nav class="side-nav" aria-label="Main">
+      {%- for g in ng.groups %}
+      <div class="nav-group">
+        <p class="nav-group-label" id="cc-ng-{{ loop.index }}">{{ g.label }}</p>
+        <ul class="nav-list" aria-labelledby="cc-ng-{{ loop.index }}">
+          {%- for it in g["items"] %}
+          <li><a class="nav-link{{ ' is-active' if it.active }}" href="{{ it.path }}"{% if it.active %} aria-current="page"{% endif %}{% if it.chord %} data-chord="{{ it.chord }}" data-chord-label="{{ it.chord_label }}"{% endif %} data-label="{{ it.label }}"><svg class="ico nav-ico" aria-hidden="true" focusable="false"><use href="#i-{{ it.icon }}"/></svg><span class="nav-label">{{ it.label }}</span>
+            {%- if it.path == '/review' and st.open_review %}<span class="nav-badge{{ ' nav-badge--high' if st.open_high }}" data-status-badge="queue" title="{{ st.open_review }} waiting for review">{{ st.open_review | compact }}</span>{% endif -%}
+            {%- if it.chord %}<span class="nav-chord" aria-hidden="true">{{ it.chord }}</span>{% endif -%}
+          </a></li>
+          {%- endfor %}
+        </ul>
+      </div>
+      {%- endfor %}
+    </nav>
+
+    <section class="side-health" aria-labelledby="cc-health-h">
+      <div class="side-health-head">
+        <h2 class="nav-group-label" id="cc-health-h">Health</h2>
+        <span class="health-sum health-sum--{{ sum.tone }}" data-health-summary{{ health_tip }}>{{ sum.text }}</span>
+      </div>
+      <ul class="statusline" id="cc-status" aria-label="System status" data-status-url="/api/status">
+        {%- for s in st.segments %}
+        <li class="seg seg--{{ s.tone }}" data-status-key="{{ s.key }}" title="{{ s.title }}">
+          {%- if s.href %}<a class="seg-in" href="{{ s.href }}">{% else %}<span class="seg-in">{% endif -%}
+          <span class="seg-label">{{ seg_label.get(s.key, s.label) }}</span><span class="seg-glyph" aria-hidden="true">{{ s.glyph }}</span><span class="seg-value">{{ s.value }}</span>
+          {%- if s.key == 'ai' %}<svg class="seg-meter" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="seg-meter-track" x="0" y="0" width="100" height="4" rx="2"/><rect class="seg-meter-fill" x="0" y="0" width="{{ [[st.ai_pct or 0, 0] | max, 100] | min }}" height="4" rx="2"/></svg>{% endif -%}
+          {%- if s.href %}</a>{% else %}</span>{% endif -%}
+        </li>
+        {%- endfor %}
+      </ul>
+    </section>
+
+    <div class="side-tools">
+      <button type="button" class="icon-btn icon-btn--sm side-help js-only" hidden data-help-open aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-keyboard"/></svg></button>
+      <p class="side-note">Times are UTC</p>
+      <button type="button" class="icon-btn icon-btn--sm rail-toggle js-only" hidden data-rail-toggle aria-pressed="{{ 'true' if rail else 'false' }}" aria-label="Collapse the sidebar" data-tip="{{ 'Expand the sidebar' if rail else 'Collapse the sidebar' }}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sidebar"/></svg></button>
+    </div>
+    <a class="sheet-close" href="#main">Close menu</a>
+  </aside>
+  <a class="drawer-scrim" href="#main" tabindex="-1" aria-hidden="true"></a>
+
+  <main id="main" tabindex="-1">
+    <div class="flash-area" id="cc-flash">{% block flash %}{% endblock %}</div>
+{% block body %}{% endblock %}
+  </main>
+</div>
+
+<div class="toasts" id="cc-toasts" aria-live="polite" aria-atomic="false"></div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

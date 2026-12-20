@@ -1,4 +1,4 @@
--- Blocklist module (cybercheck/blocklist.py). Additive only.
+-- Blocklist module (lookalikelog/blocklist.py). Additive only.
 --
 -- blocklisted / blocklist_expires_at already exist in 001_init.sql. This adds the manual exclusion
 -- flag (set from the /blocklist dashboard page) and when the current (or last) listing started.

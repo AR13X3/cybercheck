@@ -1,6 +1,6 @@
-# Contributing to CyberCheck
+# Contributing to LookalikeLog
 
-Thanks for helping. CyberCheck finds phishing sites that impersonate Australian organisations and helps
+Thanks for helping. LookalikeLog finds phishing sites that impersonate Australian organisations and helps
 get them taken down. Mistakes in it can get a legitimate website reported, or let a phishing page reach
 the machine it runs on, so this guide has more rules than most. Please read it before your first pull
 request.
@@ -13,8 +13,8 @@ through [SECURITY.md](SECURITY.md), never a public issue.
 You need Python 3.13 (the version in the `Dockerfile`), Docker for the integration tests, and git.
 
 ```bash
-git clone https://github.com/AR13X3/cybercheck.git
-cd cybercheck
+git clone https://github.com/AR13X3/lookalikelog.git
+cd lookalikelog
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
@@ -40,12 +40,12 @@ stopped). Each test module gets its own freshly migrated database:
 
 ```bash
 ./scripts/it-postgres.sh start
-CYBERCHECK_IT_PG=postgresql://postgres:cybercheck-it@127.0.0.1:55432/postgres \
+LOOKALIKELOG_IT_PG=postgresql://postgres:lookalikelog-it@127.0.0.1:55432/postgres \
   .venv/bin/python -m pytest -q tests/integration
 ./scripts/it-postgres.sh stop
 ```
 
-`tests/integration/conftest.py` refuses any `CYBERCHECK_IT_PG` that is not on `127.0.0.1:55432`, so the
+`tests/integration/conftest.py` refuses any `LOOKALIKELOG_IT_PG` that is not on `127.0.0.1:55432`, so the
 tests can never drop tables in a real database. Keep that guard.
 
 CI (`.github/workflows/ci.yml`) runs both suites on every pull request. A pull request needs green CI
@@ -58,9 +58,9 @@ There is no formatter or linter configuration yet; match the code around you:
 - `from __future__ import annotations` and type hints on public functions.
 - A module docstring that says what the module does and the rules it keeps, and comments that explain
   **why**, especially for security decisions and thresholds. Read a few modules (for example
-  `cybercheck/jobs/retention.py` or `cybercheck/confidence.py`) to see the tone.
+  `lookalikelog/jobs/retention.py` or `lookalikelog/confidence.py`) to see the tone.
 - Lines up to about 120 characters.
-- Database access through `cybercheck/db.py` (psycopg 3, parameterised queries only; never build SQL
+- Database access through `lookalikelog/db.py` (psycopg 3, parameterised queries only; never build SQL
   from strings with values in them). Settings from environment variables; a module that needs a new
   setting reads `os.environ` itself, documents it, and adds it (commented, with its default) to
   `.env.example`.
@@ -77,15 +77,15 @@ request description:
 
 | Module | Files | Tests |
 |---|---|---|
-| core | `cybercheck/config.py`, `db.py`, `scoring.py`, `normalize.py`, `store.py`, `ingest.py`, `worker.py`, `__main__.py`, `jobs/housekeeping.py`, `web/app.py`, `web/common.py`, `config/` | `test_scoring.py`, `test_ingest.py`, `test_web.py` |
-| enrich | `cybercheck/enrich.py`, `jobs/enrich.py`, `migrations/010_*` | `test_enrich.py` |
-| fetch | `fetcher/`, `cybercheck/fetch_client.py`, `pagefeatures.py`, `jobs/fetch.py`, `jobs/retention.py`, `scripts/verify-sandbox.sh`, `scripts/host-firewall.sh`, `migrations/020_*` | `test_fetch.py`, `test_pagefeatures.py` |
-| ai | `cybercheck/ai/`, `confidence.py`, `jobs/judge.py`, `web/pages_ai.py`, `migrations/030_*` | `test_ai.py`, `test_confidence.py` |
-| reporting | `cybercheck/reporting/`, `jobs/report.py`, `web/pages_reports.py`, `web/pages_takedown.py`, `migrations/040_*`, `docs/research/*reporting*` | `test_reporting.py` |
-| blocklist | `cybercheck/blocklist.py`, `jobs/blocklist.py`, `web/pages_blocklist.py`, `scripts/publish-blocklist.sh`, `migrations/050_*` | `test_blocklist.py` |
-| czds | `cybercheck/czds.py`, `jobs/czds.py`, `web/pages_czds.py`, `migrations/060_*` | `test_czds.py` |
-| bot | `cybercheck/bot.py`, `web/pages_bot.py`, `migrations/070_*` | `test_bot.py` |
-| ui | `cybercheck/web/templates/`, `web/static/`, `web/pages_live.py`, [docs/UI.md](docs/UI.md) | `test_ui_*.py` |
+| core | `lookalikelog/config.py`, `db.py`, `scoring.py`, `normalize.py`, `store.py`, `ingest.py`, `worker.py`, `__main__.py`, `jobs/housekeeping.py`, `web/app.py`, `web/common.py`, `config/` | `test_scoring.py`, `test_ingest.py`, `test_web.py` |
+| enrich | `lookalikelog/enrich.py`, `jobs/enrich.py`, `migrations/010_*` | `test_enrich.py` |
+| fetch | `fetcher/`, `lookalikelog/fetch_client.py`, `pagefeatures.py`, `jobs/fetch.py`, `jobs/retention.py`, `scripts/verify-sandbox.sh`, `scripts/host-firewall.sh`, `migrations/020_*` | `test_fetch.py`, `test_pagefeatures.py` |
+| ai | `lookalikelog/ai/`, `confidence.py`, `jobs/judge.py`, `web/pages_ai.py`, `migrations/030_*` | `test_ai.py`, `test_confidence.py` |
+| reporting | `lookalikelog/reporting/`, `jobs/report.py`, `web/pages_reports.py`, `web/pages_takedown.py`, `migrations/040_*`, `docs/research/*reporting*` | `test_reporting.py` |
+| blocklist | `lookalikelog/blocklist.py`, `jobs/blocklist.py`, `web/pages_blocklist.py`, `scripts/publish-blocklist.sh`, `migrations/050_*` | `test_blocklist.py` |
+| czds | `lookalikelog/czds.py`, `jobs/czds.py`, `web/pages_czds.py`, `migrations/060_*` | `test_czds.py` |
+| bot | `lookalikelog/bot.py`, `web/pages_bot.py`, `migrations/070_*` | `test_bot.py` |
+| ui | `lookalikelog/web/templates/`, `web/static/`, `web/pages_live.py`, [docs/UI.md](docs/UI.md) | `test_ui_*.py` |
 
 Integration tests for each module are in `tests/integration/test_it_<module>.py`.
 
@@ -95,7 +95,7 @@ Never edit a migration that has been merged; add a new one.
 
 ## Rules that are not negotiable
 
-These protect the people CyberCheck reports, the people who run it, and the data sources it depends on.
+These protect the people LookalikeLog reports, the people who run it, and the data sources it depends on.
 Pull requests that break them will not be merged.
 
 ### Only the fetcher contacts suspicious sites
@@ -127,7 +127,7 @@ official documentation showing:
 - its rate limits, required fields, and what it does with the reporter's personal data.
 
 Channel facts live in `docs/research/au-reporting.yaml` or `docs/research/intl-reporting.yaml`, with the
-source page and the date it was checked, and `cybercheck/reporting/channels.py` must agree with them
+source page and the date it was checked, and `lookalikelog/reporting/channels.py` must agree with them
 (`tests/test_reporting.py` checks this).
 
 ### Watchlist changes
@@ -147,7 +147,7 @@ flagged or reported. Getting either wrong either misses phishing or reports a br
   (an `exclude` substring or a verified official domain) over removing a keyword.
 - Use defanged or made-up examples in tests and descriptions where you can.
 
-After a watchlist change, `python -m cybercheck rescore` re-scores stored domains.
+After a watchlist change, `python -m lookalikelog rescore` re-scores stored domains.
 
 ### UI rules
 
@@ -156,7 +156,7 @@ issuers). [docs/UI.md](docs/UI.md) has the details; the hard rules are:
 
 - The Content Security Policy allows no inline code: **no `style="..."`, no `<style>`, no inline
   `<script>` and no `on*=` attributes** in templates. Use classes, `data-*` attributes and files in
-  `cybercheck/web/static/`.
+  `lookalikelog/web/static/`.
 - **Autoescape stays on. Never use `|safe` or `Markup`**, and never set `innerHTML` with data in
   JavaScript (use `CC.el(..., {text})` or `textContent`).
 - **Never turn a reported or phishing URL into a link.** Links go only to dashboard paths and to the
@@ -187,7 +187,7 @@ detection.
 
 ## Licence of contributions
 
-CyberCheck is licensed under the [GNU Affero General Public License v3.0](LICENSE). By submitting a
+LookalikeLog is licensed under the [GNU Affero General Public License v3.0](LICENSE). By submitting a
 contribution, you agree that it is licensed under the AGPL-3.0, and you confirm that you have the right
 to submit it under that licence (it is your own work, or you have permission and it is compatible).
 Do not copy code from sources with incompatible licences.

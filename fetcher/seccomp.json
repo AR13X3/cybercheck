@@ -71,7 +71,7 @@
       ],
       "action": "SCMP_ACT_ERRNO",
       "errnoRet": 1,
-      "comment": "CyberCheck fetcher: deny kernel-module, mount, keyring, bpf, perf, ptrace, io_uring, clock, swap, reboot and similar syscalls. clone/clone3/unshare/setns stay allowed: Chromium's user-namespace sandbox needs them (Docker's default profile allows them only with CAP_SYS_ADMIN, which cap_drop ALL removes). Only the x86_64 ABI is listed: 32-bit (int 0x80 / socketcall) and x32 system calls are refused as a foreign architecture, so they cannot get around the socket() argument checks."
+      "comment": "LookalikeLog fetcher: deny kernel-module, mount, keyring, bpf, perf, ptrace, io_uring, clock, swap, reboot and similar syscalls. clone/clone3/unshare/setns stay allowed: Chromium's user-namespace sandbox needs them (Docker's default profile allows them only with CAP_SYS_ADMIN, which cap_drop ALL removes). Only the x86_64 ABI is listed: 32-bit (int 0x80 / socketcall) and x32 system calls are refused as a foreign architecture, so they cannot get around the socket() argument checks."
     },
     {
       "names": [

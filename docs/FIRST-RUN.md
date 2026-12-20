@@ -11,7 +11,7 @@ Do the steps in order. Each one is safe to stop after.
 
 ## 1. Start the core stack (about 10 minutes)
 
-You need Docker with Compose v2 and a Postgres 17 database with its own login for CyberCheck (the
+You need Docker with Compose v2 and a Postgres 17 database with its own login for LookalikeLog (the
 app runs its migrations on start).
 
 ```bash
@@ -120,12 +120,12 @@ Add monitors in your uptime monitor (Uptime Kuma or similar):
 | Dashboard + CT ingest | HTTP | `http://127.0.0.1:8430/healthz` (503 when ingest has been silent for 3 minutes) |
 | Worker | HTTP | `http://127.0.0.1:8430/healthz/worker` |
 | Sandbox test | HTTP | `http://127.0.0.1:8430/healthz/sandbox` (503 when the last passing `verify-sandbox.sh` is too old) |
-| CT stream | Docker container | `cybercheck-certstream-1` |
+| CT stream | Docker container | `lookalikelog-certstream-1` |
 | Fetcher | HTTP | `http://127.0.0.1:8432/health`, header `Authorization: Bearer <FETCHER_TOKEN>` |
-| VPN container | Docker container | `cybercheck-vpn-1` |
-| Telegram bot (if started) | Docker container | `cybercheck-bot-1` |
+| VPN container | Docker container | `lookalikelog-vpn-1` |
+| Telegram bot (if started) | Docker container | `lookalikelog-bot-1` |
 
-Container names assume the Compose project is called `cybercheck` (the default for a checkout in a
+Container names assume the Compose project is called `lookalikelog` (the default for a checkout in a
 folder of that name).
 
 ## Optional later

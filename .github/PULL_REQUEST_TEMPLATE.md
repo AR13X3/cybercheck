@@ -9,7 +9,7 @@
 ## Testing
 
 - [ ] `python -m pytest -q` passes
-- [ ] Integration tests pass (`scripts/it-postgres.sh start`, then `CYBERCHECK_IT_PG=... python -m pytest -q tests/integration`)
+- [ ] Integration tests pass (`scripts/it-postgres.sh start`, then `LOOKALIKELOG_IT_PG=... python -m pytest -q tests/integration`)
 - [ ] New or changed behaviour has tests (a bug fix has a test that fails without it)
 - [ ] Fetcher, VPN or firewall changes: `scripts/verify-sandbox.sh` passes on a real setup
 

@@ -5,7 +5,7 @@ Every network boundary is stubbed: the certstream websocket (a fake connect), DN
 RDAP / IANA bootstrap (httpx.MockTransport). A guard fails the test on any socket connection that is not to the
 disposable server on 127.0.0.1. The database is real: rows are created the way the pipeline creates them
 (store_hit for domains, the fetch job's INSERT for pages, the reporting engine's INSERT for reports,
-cybercheck.ai.budget for ai_calls, enrich.write_update for checks) and the real jobs run over them.
+lookalikelog.ai.budget for ai_calls, enrich.write_update for checks) and the real jobs run over them.
 """
 from __future__ import annotations
 
@@ -32,12 +32,12 @@ import orjson
 import psycopg
 import pytest
 
-from cybercheck import config, db, enrich, ingest, worker
-from cybercheck.scoring import Watchlist, default_watchlist
-from cybercheck.store import store_hit
+from lookalikelog import config, db, enrich, ingest, worker
+from lookalikelog.scoring import Watchlist, default_watchlist
+from lookalikelog.store import store_hit
 
 UTC = timezone.utc
-ADMIN = __import__("os").environ.get("CYBERCHECK_IT_PG", "")
+ADMIN = __import__("os").environ.get("LOOKALIKELOG_IT_PG", "")
 
 
 # ---------------------------------------------------------------------------------------------- fixtures
@@ -311,7 +311,7 @@ def test_store_hit_idn_that_decodes_to_a_lone_surrogate(clean, caplog):
     assert not any("\ud800" in r["why"] for r in s["reasons"])
 
     # through the CT ingest writer: stored, not dropped
-    caplog.set_level(logging.INFO, logger="cybercheck.ingest")
+    caplog.set_level(logging.INFO, logger="lookalikelog.ingest")
 
     async def go():
         cache, counters = ingest.SeenCache(), ingest.Counters()
@@ -458,7 +458,7 @@ def test_ingest_writer_survives_a_real_database_outage(clean, monkeypatch, caplo
         sleeps.append(seconds)
         await real_sleep(0.05)
     monkeypatch.setattr(ingest, "_sleep", fast_sleep)
-    caplog.set_level(logging.INFO, logger="cybercheck.ingest")
+    caplog.set_level(logging.INFO, logger="lookalikelog.ingest")
 
     def outage(on: bool):
         admin(f'ALTER DATABASE "{dbname}" WITH ALLOW_CONNECTIONS {"false" if on else "true"}')
@@ -587,7 +587,7 @@ def nx(name):
 
 
 class Net:
-    """Stubbed DNS resolver and RDAP/IANA HTTP, installed into cybercheck.enrich."""
+    """Stubbed DNS resolver and RDAP/IANA HTTP, installed into lookalikelog.enrich."""
 
     def __init__(self, monkeypatch):
         self.dns: dict = {}
@@ -907,7 +907,7 @@ def test_enrich_takedown_by_rdap_hold_is_immediate(clean, monkeypatch):
 def test_a_live_page_whose_name_is_gone_is_not_live_and_keeps_the_fetchers_record(clean, monkeypatch):
     """The fetcher does not visit a name that is gone, so live_state stays 'live'. Readers see that the page is not
     (liveness.is_live) from the first check on; the column itself stays, so the takedown is an nxdomain, not http_gone."""
-    from cybercheck.liveness import current_state, is_live
+    from lookalikelog.liveness import current_state, is_live
     net = Net(monkeypatch)
     did = store_sync("telstra-billing.top")
     q("UPDATE domains SET ai_verdict = 'phishing', ai_confidence = 0.95, live_state = 'live', "
@@ -1094,7 +1094,7 @@ def test_enrich_due_order_high_tier_first_within_the_batch_limit(clean, monkeypa
 def test_enrich_schedule_with_a_non_utc_database_session(clean, monkeypatch):
     """Nothing may depend on the session TimeZone (the shared server's default could change): run store + enrich
     with a +10:30 / +9:30 session and check the absolute times written."""
-    monkeypatch.setenv("CYBERCHECK_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
+    monkeypatch.setenv("LOOKALIKELOG_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
     monkeypatch.setenv("PGTZ", "Australia/Adelaide")
     net = Net(monkeypatch)
     did = store_sync("www.commbank-login.top")
@@ -1119,7 +1119,7 @@ def test_enrich_schedule_with_a_non_utc_database_session(clean, monkeypatch):
 
 def test_enrich_job_with_empty_tables(clean, monkeypatch):
     Net(monkeypatch)
-    from cybercheck.jobs import enrich as enrich_job
+    from lookalikelog.jobs import enrich as enrich_job
     r = arun(enrich_job.JOB.run(new_ctx()))
     assert r == {"due": 0, "checked": 0, "failed": 0, "rdap": 0, "takedowns": 0, "expired": 0, "revived": 0}
 
@@ -1127,9 +1127,9 @@ def test_enrich_job_with_empty_tables(clean, monkeypatch):
 # ---------------------------------------------------------------------------------------------- housekeeping
 
 def test_housekeeping_run_once_each_statement(clean, monkeypatch):
-    from cybercheck.ai import budget
-    from cybercheck.jobs import fetch, housekeeping
-    from cybercheck.reporting import engine
+    from lookalikelog.ai import budget
+    from lookalikelog.jobs import fetch, housekeeping
+    from lookalikelog.reporting import engine
 
     open_id = store_sync("www.westpac-secure.top")
     conf_id = store_sync("commbank-verify.top")
@@ -1199,7 +1199,7 @@ def test_housekeeping_run_once_each_statement(clean, monkeypatch):
 
 
 def test_housekeeping_on_empty_tables(clean):
-    from cybercheck.jobs import housekeeping
+    from lookalikelog.jobs import housekeeping
     ctx = worker.JobContext(settings=config.settings(), log=logging.getLogger("it.housekeeping"))
     assert arun(housekeeping.run_once(ctx)) == {"checks": 0, "checks_confirmed": 0, "ai_bot": 0, "stale_watch": 0}
 
@@ -1207,9 +1207,9 @@ def test_housekeeping_on_empty_tables(clean):
 # ---------------------------------------------------------------------------------------------- CLI
 
 def test_rescore_cli(clean, capsys):
-    from cybercheck.__main__ import main
-    from cybercheck.jobs import fetch
-    from cybercheck.reporting import engine
+    from lookalikelog.__main__ import main
+    from lookalikelog.jobs import fetch
+    from lookalikelog.reporting import engine
     old_wl = Watchlist({"brands": [{"id": "oldbank", "name": "Old Bank", "keywords": ["oldbankau"],
                                     "official_domains": ["oldbank.com.au"]}],
                         "bait_words": {"strong": ["login", "verify", "account", "secure"], "weak": []}})
@@ -1255,7 +1255,7 @@ def test_rescore_cli(clean, capsys):
 
 def test_rescore_and_score_cli_with_an_idn_that_decodes_to_a_lone_surrogate(clean, capsys):
     """rescore re-scores every open row and writes the reasons back (jsonb); such a row must not stop it."""
-    from cybercheck.__main__ import main
+    from lookalikelog.__main__ import main
     bad = store_sync(SURR_REG)
     good = store_sync("www.commbank-login.top")
     q("UPDATE domains SET score = 40, tier = 'watch', reasons = '[]' WHERE id = ANY(%s)", ([bad, good],))
@@ -1272,13 +1272,13 @@ def test_rescore_and_score_cli_with_an_idn_that_decodes_to_a_lone_surrogate(clea
 
 
 def test_rescore_cli_on_empty_table(clean, capsys):
-    from cybercheck.__main__ import main
+    from lookalikelog.__main__ import main
     assert main(["rescore"]) == 0
     assert capsys.readouterr().out.strip() == "kept 0 (score changed on 0), dropped 0"
 
 
 def test_migrate_and_score_cli(clean, capsys):
-    from cybercheck.__main__ import main
+    from lookalikelog.__main__ import main
     assert main(["migrate"]) == 0
     assert capsys.readouterr().out.strip() == "applied: nothing (up to date)"
     assert main(["score", "secure.commbank-login.top", "example.com", "--all"]) == 0
@@ -1348,8 +1348,8 @@ def test_worker_loop_records_job_status_in_kv(clean):
 
 def test_worker_runs_real_core_jobs_through_the_loop(clean, monkeypatch):
     Net(monkeypatch)
-    from cybercheck.jobs import enrich as enrich_job
-    from cybercheck.jobs import housekeeping
+    from lookalikelog.jobs import enrich as enrich_job
+    from lookalikelog.jobs import housekeeping
     store_sync("westpac-secure.top")
     q("UPDATE domains SET next_check_at = now() + interval '1 hour'")
 

@@ -1,9 +1,9 @@
-"""Tests for cybercheck.pagefeatures. Pure functions; no network, no database."""
+"""Tests for lookalikelog.pagefeatures. Pure functions; no network, no database."""
 from __future__ import annotations
 
 from types import SimpleNamespace
 
-from cybercheck import pagefeatures as pf
+from lookalikelog import pagefeatures as pf
 
 
 class FakeBrand:

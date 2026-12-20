@@ -1,4 +1,4 @@
-"""cybercheck.normalize: hostname clean-up, punycode decoding, look-alike skeletons and folds.
+"""lookalikelog.normalize: hostname clean-up, punycode decoding, look-alike skeletons and folds.
 
 Every hostname here is made up (`.example` names), and nothing is looked up or contacted.
 """
@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from cybercheck.normalize import clean_hostname, decode_idna, folds, scripts_in, skeleton
+from lookalikelog.normalize import clean_hostname, decode_idna, folds, scripts_in, skeleton
 
 CYRILLIC_A = "а"     # 'а', looks like Latin 'a'
 GREEK_OMICRON = "ο"  # 'ο', looks like Latin 'o'

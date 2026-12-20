@@ -1,4 +1,4 @@
-"""The one rule for "is the page still live" (cybercheck/liveness.py) and everything that shows it: the dashboard's
+"""The one rule for "is the page still live" (lookalikelog/liveness.py) and everything that shows it: the dashboard's
 rows and the bot. Offline. The SQL side runs against a real Postgres in tests/integration/test_it_liveness.py."""
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from cybercheck import blocklist, bot, liveness
-from cybercheck.liveness import LIVE_COLS, current_state, is_live
-from cybercheck.scoring import default_watchlist
-from cybercheck.web import app as app_mod
-from cybercheck.web import pages_live
-from cybercheck.web.common import templates
+from lookalikelog import blocklist, bot, liveness
+from lookalikelog.liveness import LIVE_COLS, current_state, is_live
+from lookalikelog.scoring import default_watchlist
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import pages_live
+from lookalikelog.web.common import templates
 
 NOW = datetime(2026, 11, 16, 14, 30, tzinfo=timezone.utc)
 H = timedelta(hours=1)

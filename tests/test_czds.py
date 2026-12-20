@@ -16,8 +16,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from cybercheck import czds, db
-from cybercheck.scoring import Watchlist
+from lookalikelog import czds, db
+from lookalikelog.scoring import Watchlist
 
 UTC = timezone.utc
 D1 = datetime(2026, 11, 16, tzinfo=UTC)          # midnight UTC, day 1
@@ -829,7 +829,7 @@ def test_job_login_failure_is_reported_not_retried_each_run(monkeypatch, tmp_pat
 
 
 def test_job_module_is_discovered():
-    from cybercheck.jobs import czds as job_mod
+    from lookalikelog.jobs import czds as job_mod
     assert job_mod.JOB.name == "czds" and 1800 <= job_mod.JOB.interval <= 7200
 
 
@@ -842,8 +842,8 @@ def _client(monkeypatch, *, has_credentials=True, migrated=True):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from cybercheck.web import pages_czds
-    from cybercheck.web.common import templates
+    from lookalikelog.web import pages_czds
+    from lookalikelog.web.common import templates
 
     now = datetime.now(UTC)
     zones = [
@@ -913,7 +913,7 @@ def test_czds_page_without_credentials_or_tables(monkeypatch):
 
 
 def test_page_is_registered_in_the_dashboard():
-    from cybercheck.web.app import NAV, app
+    from lookalikelog.web.app import NAV, app
     assert any(getattr(r, "path", None) == "/czds" for r in app.routes)
     assert ("/czds", "CZDS") in NAV
 
@@ -1096,7 +1096,7 @@ def test_cleanup_if_disabled_never_raises(monkeypatch, tmp_path, caplog):
         raise RuntimeError("bad settings")
     monkeypatch.setattr(czds, "load_config", broken)
     monkeypatch.setenv("JOB_CZDS_ENABLED", "false")
-    with caplog.at_level(logging.ERROR, logger="cybercheck.czds"):
+    with caplog.at_level(logging.ERROR, logger="lookalikelog.czds"):
         assert czds.cleanup_if_disabled(SimpleNamespace(data_dir=tmp_path)) == []
     assert "clean-up while the job is turned off failed" in caplog.text
 

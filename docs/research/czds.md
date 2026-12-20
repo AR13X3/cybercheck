@@ -1,10 +1,10 @@
 # ICANN CZDS for new-domain detection (verified, 2026-11-15)
 
-Fact-check of the earlier "czds" research for CyberCheck, which looks for phishing domains that impersonate Australian brands. I re-checked every endpoint, number and policy claim against primary sources on 2026-11-15. Anything I could not confirm is listed under "Uncertain / unverified" and is not stated as fact.
+Fact-check of the earlier "czds" research for LookalikeLog, which looks for phishing domains that impersonate Australian brands. I re-checked every endpoint, number and policy claim against primary sources on 2026-11-15. Anything I could not confirm is listed under "Uncertain / unverified" and is not stated as fact.
 
 ## Summary
 
-- CZDS is still the free, official way to get daily gTLD zone files. It covers gTLDs only: **.au, .cc and every other ccTLD are not in it**. ICANN's public CZDS user report for Oct 2026 lists 1,122 TLDs. It includes every TLD CyberCheck wants (.com, .net, .org, .info, .top, .xyz, .shop, .online, .site, .icu, .cfd, .sbs, .bond, .click, .xin, .vip, .cyou, .live, .life, .win, .help, .lat, .pro, .mobi, .sydney, .melbourne), and it has no .au or .cc. The researcher's open question about .info is therefore settled: .info is available.
+- CZDS is still the free, official way to get daily gTLD zone files. It covers gTLDs only: **.au, .cc and every other ccTLD are not in it**. ICANN's public CZDS user report for Oct 2026 lists 1,122 TLDs. It includes every TLD LookalikeLog wants (.com, .net, .org, .info, .top, .xyz, .shop, .online, .site, .icu, .cfd, .sbs, .bond, .click, .xin, .vip, .cyou, .live, .life, .win, .help, .lat, .pro, .mobi, .sydney, .melbourne), and it has no .au or .cc. The researcher's open question about .info is therefore settled: .info is available.
 - The API is unchanged from spec v1.0.9 (2022-05-24):
   - Log in with `POST https://account-api.icann.org/api/authenticate`. This returns a JWT `accessToken` that is valid for 24 hours. The login limit is 8 attempts per 5 minutes per IP address.
   - List your zones with `GET https://czds-api.icann.org/czds/downloads/links`.
@@ -20,7 +20,7 @@ Fact-check of the earlier "czds" research for CyberCheck, which looks for phishi
   - The January 2026 .top revocation was not "restored on 2026-01-09". On 9 Jan ICANN said it would restore requests "over the next few days", and one user reported access back at 01:47 on 8 Jan.
   - The spec documents a GET content type of `text/dns`, not `application/x-gzip`.
   - Small count corrections for .vip and .xin.
-- The verdict on the blocklist stands, but it is an interpretation and not legal advice. A curated list of domains CyberCheck itself confirmed as malicious fits the s1.6 "value-added product" exception, if no raw zone data is published and the blocklist's licence forbids the s1.1 uses.
+- The verdict on the blocklist stands, but it is an interpretation and not legal advice. A curated list of domains LookalikeLog itself confirmed as malicious fits the s1.6 "value-added product" exception, if no raw zone data is published and the blocklist's licence forbids the s1.1 uses.
 
 ## Verified facts
 
@@ -225,7 +225,7 @@ Source for everything in this section unless noted: ICANN CZDS REST API spec PDF
 
 1. **Register now.**
    - Create the ICANN Account and CZDS profile with accurate, checkable details: organisation, address, phone, email, and the IP address you will download from.
-   - Download from the CyberCheck host's normal public IPv4 address, not the sandbox VPN, so your traffic matches the profile.
+   - Download from the LookalikeLog host's normal public IPv4 address, not the sandbox VPN, so your traffic matches the profile.
    - Use one reason for every request, for example: "Anti-phishing research: detecting newly delegated domains that impersonate Australian banks, government services, postal, toll and telco brands; data used only for internal security analysis and low-volume abuse reporting; no marketing; at most one download per 24h; raw zone data never redistributed."
    - Save the T&C text from each approval.
    - If a request is still pending after about 30 days, file a Zone File Access complaint at https://forms.icann.org/en/resources/compliance/registries/zfa/form.
@@ -253,14 +253,14 @@ Source for everything in this section unless noted: ICANN CZDS REST API spec PDF
    - zstd, zcat, comm and sort are standard on Ubuntu/Debian hosts.
    - Always re-sort with `LC_ALL=C`. Spec 4 says "alphabetical order" but does not define the collation, so don't rely on the file's own order for `comm`.
    - Keep only 2-3 days of sorted lists (T&C s1.4: copy only as necessary).
-   - Store deltas and scores in CyberCheck's own Postgres database, which is backed up. Do not keep them only in a cache such as Redis.
+   - Store deltas and scores in LookalikeLog's own Postgres database, which is backed up. Do not keep them only in a cache such as Redis.
 5. **Use of the data.**
    - Feed only the added names into the scorer, deduplicating against CertStream.
    - Use removed names as a daily takedown signal.
    - Run RDAP only on shortlisted candidates, rate-limited (T&C s1.1(2)).
    - Abuse reports stay low-volume and high-confidence, sent only through each registrar's published abuse channel.
 6. **Blocklist.**
-   - Publish only domains CyberCheck itself confirmed as malicious. Never publish raw zone data, diffs, keyword hits or NS records.
+   - Publish only domains LookalikeLog itself confirmed as malicious. Never publish raw zone data, diffs, keyword hits or NS records.
    - The blocklist licence must forbid marketing use and high-volume automated queries to registry or registrar systems. That mirrors s1.1, which s1.6 requires.
    - Keep evidence for each entry.
    - If you want certainty, ask globalsupport@icann.org or the main registries in writing. The address appears in the CZDS portal (https://czds.icann.org/950.f2eb12fde2b3d26d.js).

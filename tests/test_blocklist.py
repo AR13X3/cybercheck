@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from cybercheck import blocklist as bl
-from cybercheck.scoring import Watchlist
+from lookalikelog import blocklist as bl
+from lookalikelog.scoring import Watchlist
 
 NOW = datetime(2026, 11, 15, 7, 30, tzinfo=timezone.utc)
 DAY = timedelta(days=1)
@@ -240,7 +240,7 @@ def test_render_formats():
 def test_headers(name, mark):
     text = bl.render(_entries(), cfg(), NOW, 2026111501)[name]
     header = [line for line in text.splitlines() if line.startswith(mark)]
-    assert header[0] == f"{mark} Title: CyberCheck Australian phishing blocklist"
+    assert header[0] == f"{mark} Title: LookalikeLog Australian phishing blocklist"
     for expected in ("Updated: 2026-11-15 07:30:00 UTC", "Entries: 2", "Homepage: https://example.org/list",
                      "Contact: abuse@example.org", "License: not yet decided"):
         assert f"{mark} {expected}" in header
@@ -302,11 +302,14 @@ def test_next_serial():
     assert bl.next_serial("garbage", NOW) == 2026111501
 
 
-def test_digest_stable_and_sensitive():
+def test_digest_stable_and_sensitive(monkeypatch):
     e = _entries()
     assert bl.digest(e, cfg()) == bl.digest(list(reversed(e)), cfg())
     assert bl.digest(e, cfg()) != bl.digest(e[:1], cfg())
     assert bl.digest(e, cfg()) != bl.digest(e, cfg(contact="other@example.org"))
+    before = bl.digest(e, cfg())
+    monkeypatch.setattr(bl, "TITLE", "Another title")      # it is written into every file, so they must be rebuilt
+    assert bl.digest(e, cfg()) != before
 
 
 # ---- atomic writes -----------------------------------------------------------------------------
@@ -523,8 +526,8 @@ class FakePool:
 
 
 def test_job(monkeypatch, tmp_path):
-    from cybercheck.jobs import blocklist as job_mod
-    from cybercheck.worker import Job, JobContext
+    from lookalikelog.jobs import blocklist as job_mod
+    from lookalikelog.worker import Job, JobContext
     import logging
 
     assert isinstance(job_mod.JOB, Job) and job_mod.JOB.name == "blocklist"
@@ -584,9 +587,9 @@ class WebConn:
 def web(monkeypatch, tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from cybercheck import db
-    from cybercheck.web import pages_blocklist
-    from cybercheck.web.common import templates
+    from lookalikelog import db
+    from lookalikelog.web import pages_blocklist
+    from lookalikelog.web.common import templates
 
     conn = WebConn(listed=[{"id": 7, "registered_domain": "<script>alert(1)</script>.top", "unicode_domain": None,
                             "brand_id": "commbank", "status": "confirmed", "final_score": None, "live_state": "live",
@@ -673,7 +676,7 @@ def test_exclude_unknown_domain_404(web):
 
 
 def test_build_now_reports_busy_and_errors(monkeypatch):
-    from cybercheck import db
+    from lookalikelog import db
     fake = FakeDB([])
 
     async def pool():
@@ -837,7 +840,7 @@ def test_build_lists_platform_hostname_and_records_scope(tmp_path):
 
 # ---- regression: the score floor is 90, whatever BLOCKLIST_MIN_FINAL_SCORE says -------------------
 def test_score_floor_is_90(monkeypatch):
-    from cybercheck import config
+    from lookalikelog import config
     assert bl.BuildConfig(min_final_score=80).min_final_score == 90
     assert bl.BuildConfig(min_final_score=95).min_final_score == 95
     for value, expected in (("80", 90), ("85", 90), ("89", 90), ("90", 90), ("97", 97), ("", 90)):

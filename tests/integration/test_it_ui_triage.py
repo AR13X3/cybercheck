@@ -6,8 +6,8 @@ from __future__ import annotations
 import re
 from html import unescape
 
-from cybercheck.store import store_hit
-from cybercheck import db
+from lookalikelog.store import store_hit
+from lookalikelog import db
 
 from test_it_web import (HOSTS, call, client, get, hit_for, one, post, redirect, sql, world)  # noqa: F401 (fixtures)
 

@@ -1,7 +1,7 @@
-# CyberCheck sandboxed page fetcher
+# LookalikeLog sandboxed page fetcher
 
 The fetcher is the **only** component that visits a suspicious site, and it does so from inside a VPN
-network namespace. Everything else in CyberCheck (ingest, enrich, judge, report, blocklist, the
+network namespace. Everything else in LookalikeLog (ingest, enrich, judge, report, blocklist, the
 dashboard) only ever talks to public resolvers, registries and the fetcher's local API — never to a
 flagged domain. This document covers setup, what is isolated and how, and the known limits.
 
@@ -178,7 +178,7 @@ capped at 50 forms and 500 inputs, HTML capped at 2 MB of UTF-8) and keeps the b
 (dropping the HTML first); a result that still cannot be encoded becomes a `fetcher_error` result,
 never a 500.
 
-The worker side (`cybercheck/fetch_client.py`) returns `None` whenever the fetcher is unreachable,
+The worker side (`lookalikelog/fetch_client.py`) returns `None` whenever the fetcher is unreachable,
 failing closed (503) or rejects the token (401/403); the fetch job then returns
 `{"skipped": "fetcher unavailable"}` and changes nothing. If that happens in the middle of a run, the
 domain being fetched is left exactly as it was (no page row, no failure counted) and the run stops.
@@ -217,7 +217,7 @@ reads as a takedown signal.
   `data/html/<id>/` older than a day that no `pages` row references (left by a worker killed mid-save)
   are deleted.
 
-### Settings (defaults in `cybercheck/config.py` / read from the environment)
+### Settings (defaults in `lookalikelog/config.py` / read from the environment)
 
 | Setting | Default | Where |
 |---|---|---|

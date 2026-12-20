@@ -1,8 +1,8 @@
 # Reporting
 
-CyberCheck reports phishing domains so they get blocked and taken down. False positives are the main risk, so the rule is simple: **reports go out without a person only through channels built for automated reports, and only for very strong evidence. Everything else is a draft that a reviewer checks and sends.** All outgoing reports are rate-limited.
+LookalikeLog reports phishing domains so they get blocked and taken down. False positives are the main risk, so the rule is simple: **reports go out without a person only through channels built for automated reports, and only for very strong evidence. Everything else is a draft that a reviewer checks and sends.** All outgoing reports are rate-limited.
 
-Code: `cybercheck/reporting/` (worker job `report`, every 60 s, in `cybercheck/jobs/report.py`), dashboard page `/reports` (`cybercheck/web/pages_reports.py`), schema `migrations/040_reporting.sql`. Channels come from the fact-checked research of 2026-11-15: `docs/research/au-reporting.*` and `docs/research/intl-reporting.*`. `tests/test_reporting.py` checks the catalogue in `cybercheck/reporting/channels.py` against those YAML files, so they cannot drift apart.
+Code: `lookalikelog/reporting/` (worker job `report`, every 60 s, in `lookalikelog/jobs/report.py`), dashboard page `/reports` (`lookalikelog/web/pages_reports.py`), schema `migrations/040_reporting.sql`. Channels come from the fact-checked research of 2026-11-15: `docs/research/au-reporting.*` and `docs/research/intl-reporting.*`. `tests/test_reporting.py` checks the catalogue in `lookalikelog/reporting/channels.py` against those YAML files, so they cannot drift apart.
 
 ## Modes (`REPORTING_MODE`)
 
@@ -23,7 +23,7 @@ All of these must hold, checked when the report is planned and again just before
 - `data/sandbox_verified.json` exists and is at most 30 days old. `scripts/verify-sandbox.sh` (fetch module) writes it only when every isolation test of the fetcher passes and deletes it when one fails: `{"verified_at": ISO8601 UTC, "egress_ip": str, "egress_country": str, "tests_passed": int}`;
 - not a `.gov.au` domain and not an official domain of any watchlist brand.
 
-`cybercheck/confidence.py` caps `final_score` at `NO_EVIDENCE_CAP` (89) without credential-collecting page evidence on the domain's own page and an AI phishing verdict, so two independent signals must agree. The floor of 90 is hard-coded in `cybercheck/reporting/conf.py` (`HARD_MIN_AUTO_SCORE`) against that contract.
+`lookalikelog/confidence.py` caps `final_score` at `NO_EVIDENCE_CAP` (89) without credential-collecting page evidence on the domain's own page and an AI phishing verdict, so two independent signals must agree. The floor of 90 is hard-coded in `lookalikelog/reporting/conf.py` (`HARD_MIN_AUTO_SCORE`) against that contract.
 
 ## Channels
 
@@ -42,7 +42,7 @@ All of these must hold, checked when the report is planned and again just before
 | `reportcyber` | web form | reviewer | ReportCyber is for victims reporting a cybercrime to police, not third-party takedowns (research). | Off. Add `reportcyber` to `REPORT_MANUAL_CHANNELS` if you want the checklist item. |
 | `apwg_report` | web form | reviewer | APWG's public form is built for people forwarding lures. | Off. Add `apwg_report` to `REPORT_MANUAL_CHANNELS`. |
 
-**Abuse addresses that may be the attacker's are never used.** An RDAP abuse contact on the reported domain itself (`abuse@<the phishing domain>` or a subdomain), or on another domain CyberCheck tracks as suspicious (status `open` or `confirmed`), is not filled in: the draft stays unaddressed with a red warning for the reviewer, it gets no mail-client link, Approve refuses such an address, and the worker skips an email queued to one. Sending there would tip off the attacker and hand them the evidence and the reporter's address. A shared hosting platform (`weebly.com`, `wix.com` and the others in `cybercheck/blocklist.py` SHARED_PLATFORMS) is the exception: the phishing site is one tenant's subdomain there, so the platform's own abuse address is the right one.
+**Abuse addresses that may be the attacker's are never used.** An RDAP abuse contact on the reported domain itself (`abuse@<the phishing domain>` or a subdomain), or on another domain LookalikeLog tracks as suspicious (status `open` or `confirmed`), is not filled in: the draft stays unaddressed with a red warning for the reviewer, it gets no mail-client link, Approve refuses such an address, and the worker skips an email queued to one. Sending there would tip off the attacker and hand them the evidence and the reporter's address. A shared hosting platform (`weebly.com`, `wix.com` and the others in `lookalikelog/blocklist.py` SHARED_PLATFORMS) is the exception: the phishing site is one tenant's subdomain there, so the platform's own abuse address is the right one.
 
 Not used, and why (also listed on the dashboard):
 - Spamhaus Submission Portal API: whether it has a phishing threat type, and how its no-bots terms apply, are unverified.
@@ -64,7 +64,7 @@ No Australian channel accepts automated third-party reports today, so every Aust
 ## What happens to a domain
 
 1. **A reviewer confirms it** (domain page). Within a minute the worker creates one `reports` row per channel that applies (`UNIQUE (domain_id, channel)` prevents duplicates): Netcraft queued, email drafts and web-form items waiting on `/reports`. "Create reports" on `/reports` does the same at once (POST `/reports/create/{domain_id}`, confirmed domains only). Confirmed domains are planned automatically for `REPORT_LOOKBACK_DAYS` (30) after confirmation.
-2. **Email drafts**: the template text is replaced by an AI draft (`cybercheck.ai.api.draft_report`) when AI is available; CyberCheck always appends its own disclosure and signature. Edit anything, then either
+2. **Email drafts**: the template text is replaced by an AI draft (`lookalikelog.ai.api.draft_report`) when AI is available; LookalikeLog always appends its own disclosure and signature. Edit anything, then either
    - **Approve and send** (only when SMTP is configured and the domain is still confirmed): the worker sends it inside the rate limit, with the screenshot attached as a JPEG unless the recipient asks for none; or
    - **Open in my mail client** (a `mailto:` link) or copy the text, send it yourself, then **Mark as sent**.
    A reviewer's edits are never overwritten by a later AI draft.
@@ -105,7 +105,7 @@ Every report also says that it was detected automatically and whether a person r
 | `AUTO_REPORT_MIN_FINAL_SCORE` | 90 | combined score needed for automatic reports (never below 90; above 100 turns automatic sends off) |
 | `REPORT_RATE_PER_HOUR` | 10 | global send limit (0 holds everything) |
 | `REPORTER_EMAIL` | empty | reporter identity; Netcraft stays off without it and drafts ask you to add contact details |
-| `REPORTER_NAME` | `CyberCheck` | name in signatures |
+| `REPORTER_NAME` | `LookalikeLog` | name in signatures |
 | `REPORT_CHANNEL_MIN_INTERVAL_S` | 60 | per-channel gap between sends |
 | `REPORT_MAX_ATTEMPTS` | 5 | attempts before `failed` |
 | `REPORT_LOOKBACK_DAYS` | 30 | confirmed domains are planned automatically this long after confirmation |
@@ -131,5 +131,5 @@ SMTP: port 465 uses implicit TLS; any other port must offer STARTTLS or nothing 
 
 ## Upkeep
 
-- Re-check the brand pages in `au-reporting.yaml` every quarter (ING, NAB, ATO and Origin changed recently), update the YAML, then `cybercheck/reporting/channels.py`; the tests fail until both agree.
+- Re-check the brand pages in `au-reporting.yaml` every quarter (ING, NAB, ATO and Origin changed recently), update the YAML, then `lookalikelog/reporting/channels.py`; the tests fail until both agree.
 - Open questions from the research worth asking: auDA (low-volume RDAP for abuse reports), Netcraft (rate limits, a `source` UUID), the NASC (data-sharing for researchers), ASD (Network Partner status for CTIS).

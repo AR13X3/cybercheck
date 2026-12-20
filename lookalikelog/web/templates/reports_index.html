@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "reports_macros.html" import status_pill, mode_pill, kind_label, domain_link, channel_cell, how_cell, tries, row_actions,
+   draft_item, form_group %}
+{% block title %}LookalikeLog · Reports{% endblock %}
+{% block page_id %}reports{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('reports.css') }}">{% endblock %}
+{% block flash %}{% if message %}{{ ui.flash(message, message_tone) }}{% endif %}{% endblock %}
+{#- A long list shows its first rows and folds the rest into a <details>, so the page stays short and nothing is
+    left out (it works without JS, the filter opens it, and a link to a folded report opens it too). -#}
+{% set SHOWN = 20 %}
+{% macro folded(n, what) -%}
+<details class="rq-rest" data-rq-fold>
+  <summary class="rq-rest-sum">{{ ui.icon("chevron-down", "rq-chev") }}<span>{{ n }} more {{ what }}</span></summary>
+  {{ caller() }}
+</details>
+{%- endmacro %}
+{#- "latest 100 of 336" when a list stops at its limit, else empty. order: which end of the list is shown. -#}
+{% macro part_of(order, rows, total) -%}
+{% if rows | length < total %}{{ order }} {{ rows | length }} of {{ total }}{% endif %}
+{%- endmacro %}
+{#- One section of a tab: a panel, the list inside. part (part_of) is what a cut list shows: the head says so, and so does
+    the filter, which reads only the rows on the page and must not claim that a domain was never reported. -#}
+{% macro section(id, title, note=None, part=None) -%}
+<section class="panel panel--flush rq-sec" id="{{ id }}" aria-labelledby="{{ id }}-h" data-rq-list>
+  <header class="panel-head"><h2 class="panel-title" id="{{ id }}-h">{{ title }}</h2>{% if note or part %}<span class="panel-sub">{{ note or part }}</span>{% endif %}</header>
+  <div class="panel-body">{{ caller() }}
+    <p class="rq-none" hidden data-rq-nomatch>{% if part %}No match in the {{ part }}. For the rest, <a href="/domains" data-rq-more>look up the domain</a>: its page lists its reports.{% else %}Nothing in this list matches the filter.{% endif %}</p>
+  </div>
+</section>
+{%- endmacro %}
+{% macro sent_table(rows, label) -%}
+{% call ui.table([("Domain", "c-dom"), ("Channel", "c-chan"), ("How", "c-how"), ("Site", "c-site"), ("Sent", "c-age"), ("Report", "actions c-go")], label=label, rows=True, class_="table--cards rq-table") %}
+  {% for r in rows %}
+  <tr id="r{{ r.id }}">
+    <td class="card-title">{{ domain_link(r) }}</td>
+    {{ channel_cell(r) }}
+    {{ how_cell(r) }}
+    <td class="rq-td-site">{% if r.takedown_at %}{{ ui.pill("taken down", "green", "✓") }}{% else %}<span class="muted" title="LookalikeLog keeps checking the site">awaiting takedown</span>{% endif %}</td>
+    <td class="rq-td-age">{{ ui.ago(r.sent_at) }}</td>
+    <td class="actions"><a class="btn btn--quiet btn--sm" href="/reports/{{ r.id }}">Details</a></td>
+  </tr>
+  {% endfor %}
+{% endcall %}
+{%- endmacro %}
+{% block body %}
+{#- The numbers, then the queue as a to-do list. The tabs split it by what it needs: To do (email drafts, web
+    forms, failed sends, confirmed domains without reports), Sending, Sent, Closed, Setup. Every draft and form is
+    one line that opens the work under it. Without JS every tab shows, in order. -#}
+{%- set n = counts -%}
+{#- A subline only for what the tiles do not say: confirmed domains without reports (listed last), or nothing to do. -#}
+{% set sub -%}
+{% if not n.todo %}Nothing waits for you.
+{%- elif n.unreported %}<a href="#unreported">{{ n.unreported }} confirmed domain{{ "s" if n.unreported != 1 }}</a> {{ "have" if n.unreported != 1 else "has" }} no reports yet.{% endif %}
+{%- endset %}
+{#- The one ink button: where to start. Only while a draft waits; each draft has its own next step inside. -#}
+{% if lists.drafts %}{% call ui.page_head("Reports", sub=sub, icon="send") %}{{ ui.link_button("Review the first draft", "#r" ~ lists.drafts[0].id, kind="primary") }}{% endcall %}
+{% else %}{{ ui.page_head("Reports", sub=sub, icon="send") }}{% endif %}
+
+<div class="kcards rq-kpis">
+  {{ ui.kpi_card("Email drafts", "{:,}".format(n.drafts), desc="Email drafts waiting for you to check and send", foot="to send" if n.drafts else none,
+                 highlight=n.drafts > 0 and not n.failed, href="#drafts") }}
+  {{ ui.kpi_card("Web forms", "{:,}".format(n.manual), desc="Official web forms waiting for you to file by hand",
+                 foot=("to file, " ~ (manual_groups | length) ~ " domain" ~ ("s" if manual_groups | length != 1)) if n.manual else none, href="#forms") }}
+  {{ ui.kpi_card("Failed sends", "{:,}".format(n.failed), desc="Sends that failed, to retry or reject", foot="to retry or reject" if n.failed else none,
+                 highlight=n.failed > 0, href="#failed") }}
+  {{ ui.kpi_card("Sent, 24 h", "{:,}".format(n.sent_24h), desc="Reports sent in the last 24 hours", href="#sent") }}
+  {{ ui.kpi_card("Domains reported", "{:,}".format(n.domains_reported), desc="Domains with at least one report sent", href="#sent") }}
+</div>
+
+{% if issues %}
+<aside class="rq-notice" aria-labelledby="rq-notice-h">
+  <h2 class="visually-hidden" id="rq-notice-h">Setup notes</h2>
+  <ul class="rq-notice-list">
+    {%- for i in issues %}
+    <li class="rq-notice-item rq-notice-item--{{ i.tone }}">{{ i.text[:1] | upper }}{{ i.text[1:] }}</li>
+    {%- endfor %}
+  </ul>
+  <a class="rq-notice-more" href="#setup">Open setup</a>
+</aside>
+{% endif %}
+
+<div class="rq-bar">
+  {{ ui.tabs([("#todo", "To do", n.todo), ("#sending", "Sending", n.queued), ("#done", "Sent", n.sent),
+              ("#closed", "Closed", n.closed), ("#setup", "Setup")],
+             active="#todo", label="Report queue", class_="rq-tabs") }}
+  {#- Narrows the rows this page already lists (reports.js); nothing is sent, so there is no form. -#}
+  <div class="rq-filter js-only" hidden>
+    <span class="rq-filter-n" role="status" data-rq-filter-count></span>
+    <span class="search-pill">{{ ui.icon("filter", "search-ico") }}<label class="visually-hidden" for="rq-filter">Filter these reports by domain, recipient or channel</label>
+      <input class="search-input" type="text" id="rq-filter" placeholder="Filter by domain or recipient" autocomplete="off" spellcheck="false" maxlength="100" data-rq-filter></span>
+  </div>
+</div>
+
+{#- ---- to do --------------------------------------------------------------------------------------- -#}
+<div class="rq-tab" id="todo">
+{% call section("drafts", "Email drafts", part=part_of("first", lists.drafts, n.drafts)) %}
+  {% if lists.drafts %}
+  {%- set cut = SHOWN if lists.drafts | length > SHOWN + 5 else lists.drafts | length %}
+  <div class="rq-cols" aria-hidden="true"><span>Domain</span><span>To</span><span class="rq-s-chan">Channel</span><span class="rq-s-age">Created</span><span></span></div>
+  {% for r in lists.drafts[:cut] %}{{ draft_item(r, cfg, mailto_soft_max) }}
+  {% endfor %}
+  {% if lists.drafts | length > cut %}{% call folded(lists.drafts | length - cut, "email drafts") %}{% for r in lists.drafts[cut:] %}{{ draft_item(r, cfg, mailto_soft_max) }}
+  {% endfor %}{% endcall %}{% endif %}
+  {% else %}
+  {{ ui.empty("No email drafts waiting.", "Drafts appear here when you confirm a domain as phishing.", "/review", "Open the review queue") }}
+  {% endif %}
+{% endcall %}
+
+{% call section("forms", "Web forms", part=part_of("first", lists.manual, n.manual)) %}
+  {% if manual_groups %}
+  {%- set cut = SHOWN if manual_groups | length > SHOWN + 5 else manual_groups | length %}
+  <div class="rq-cols rq-cols--group" aria-hidden="true"><span>Domain</span><span class="rq-s-chan">Official forms</span><span class="rq-s-age">Created</span><span></span></div>
+  {% for dom, items in manual_groups[:cut] %}{{ form_group(dom, items) }}
+  {% endfor %}
+  {% if manual_groups | length > cut %}{% call folded(manual_groups | length - cut, "domains with forms to file") %}{% for dom, items in manual_groups[cut:] %}{{ form_group(dom, items) }}
+  {% endfor %}{% endcall %}{% endif %}
+  {% else %}
+  {{ ui.empty("No web forms waiting.", "Web forms are listed here when a confirmed domain has a channel that needs filing by hand.") }}
+  {% endif %}
+{% endcall %}
+
+{% call section("failed", "Failed sends", part=part_of("latest", lists.failed, n.failed)) %}
+  {% if lists.failed %}
+  {% call ui.table([("Domain", "c-dom"), ("Channel", "c-chan"), ("Error", "c-note"), ("Failed", "c-age"), ("Actions", "actions c-act")], label="Failed reports", rows=True, class_="table--cards rq-table") %}
+    {% for r in lists.failed %}
+    <tr id="r{{ r.id }}">
+      <td class="card-title">{{ domain_link(r) }}</td>
+      {{ channel_cell(r) }}
+      <td class="rq-td-note">{{ r.error or 'No reason given' }}{{ tries(r) }}</td>
+      <td class="rq-td-age">{{ ui.ago(r.updated_at) }}</td>
+      <td class="actions">{{ row_actions(r) }} <a class="btn btn--quiet btn--sm" href="/reports/{{ r.id }}">Details</a></td>
+    </tr>
+    {% endfor %}
+  {% endcall %}
+  {% else %}
+  <p class="rq-none">No failures. A send that fails is listed here to retry or reject.</p>
+  {% endif %}
+{% endcall %}
+
+{% if unreported %}
+{% call section("unreported", "Confirmed, not reported yet", (unreported | length) ~ " domain" ~ ("s" if unreported | length != 1) ~ ", planned by the worker within a minute" ~ (" (not while REPORTING_MODE=off)" if cfg.mode == "off" else "")) %}
+  {% call ui.table([("Domain", "c-dom"), ("Brand", "c-chan"), ("Score", "num c-num"), ("Confirmed", "c-how"), ("Action", "actions c-act")], label="Confirmed domains without reports", rows=True, class_="table--cards rq-table rq-table--new") %}
+    {% for d in unreported %}
+    <tr>
+      <td class="card-title">{{ ui.dom(d.registered_domain, d.unicode_domain, "/domain/" ~ d.id) }}</td>
+      <td class="rq-td-chan">{{ d.brand or d.brand_id or '-' }}</td>
+      <td class="num rq-td-score" data-label="Score">{{ d.final_score if d.final_score is not none else '-' }}</td>
+      <td class="rq-td-how">{{ ui.ago(d.status_changed_at) }}{% if d.status_by %} by {{ d.status_by }}{% endif %}</td>
+      <td class="actions">{{ ui.post_button("/reports/create/" ~ d.id, "Create reports", small=True) }}</td>
+    </tr>
+    {% endfor %}
+  {% endcall %}
+{% endcall %}
+{% endif %}
+</div>
+
+{#- ---- sending --------------------------------------------------------------------------------------- -#}
+<div class="rq-tab" id="sending">
+{% call section("queued", "Queued for sending", part=part_of("first", lists.queued, n.queued)) %}
+  {% if lists.queued %}
+  {% call ui.table([("Domain", "c-dom"), ("Channel", "c-chan"), ("Status", "c-note"), ("Next try", "c-age"), ("Actions", "actions c-act")], label="Queued reports", rows=True, class_="table--cards rq-table") %}
+    {% for r in lists.queued %}
+    <tr id="r{{ r.id }}">
+      <td class="card-title">{{ domain_link(r) }}</td>
+      {{ channel_cell(r) }}
+      <td class="rq-td-note">{{ status_pill(r.status) }}{% if r.error %} <span>{{ r.error }}</span>{% endif %}{{ tries(r) }}</td>
+      <td class="rq-td-age">{% if r.next_attempt_at and r.next_try != 'now' %}<time datetime="{{ r.next_attempt_at | iso }}" title="{{ r.next_attempt_at | utc }}">{{ r.next_try }}</time>{% else %}now{% endif %}</td>
+      <td class="actions">{{ row_actions(r) }} <a class="btn btn--quiet btn--sm" href="/reports/{{ r.id }}">Details</a></td>
+    </tr>
+    {% endfor %}
+  {% endcall %}
+  {% else %}
+  {{ ui.empty("Nothing queued.", "Approved emails and automated reports wait here until the worker sends them, inside the hourly limit.") }}
+  {% endif %}
+  <div class="rq-rate">
+    <p><b>{{ used }} of {{ cfg.rate_per_hour }}</b> sends in the last hour {{ ui.meter(used, cfg.rate_per_hour, "Sends in the last hour, of the hourly limit") }}</p>
+    <p>All channels, failed attempts too. At least {{ cfg.channel_min_interval_s }} s between sends on one channel. Over the limit, reports wait here; nothing is dropped.</p>
+    {% for ch, until in paused.items() %}
+    <p class="rq-rate-pause">{{ ch }} asked us to slow down (HTTP 429): paused until {{ until | utc }}</p>
+    {% endfor %}
+  </div>
+{% endcall %}
+</div>
+
+{#- ---- sent ------------------------------------------------------------------------------------------ -#}
+<div class="rq-tab" id="done">
+{% call section("sent", "Sent", part=part_of("latest", lists.sent, n.sent)) %}
+  {% if lists.sent %}
+  {%- set cut = SHOWN if lists.sent | length > SHOWN + 5 else lists.sent | length %}
+  {{ sent_table(lists.sent[:cut], "Sent reports") }}
+  {% if lists.sent | length > cut %}{% call folded(lists.sent | length - cut, "sent reports") %}{{ sent_table(lists.sent[cut:], "More sent reports") }}{% endcall %}{% endif %}
+  {% else %}
+  {{ ui.empty("Nothing sent yet.", "Sent reports are listed here with each channel's takedown status.") }}
+  {% endif %}
+{% endcall %}
+</div>
+
+{#- ---- closed ---------------------------------------------------------------------------------------- -#}
+<div class="rq-tab" id="closed">
+{% call section("closed-list", "Skipped or rejected", part="latest " ~ (lists.closed | length) if n.closed_capped else none) %}
+  {% if lists.closed %}
+  {% call ui.table([("Domain", "c-dom"), ("Channel", "c-chan"), ("Status", "c-note"), ("When", "c-age"), ("Actions", "actions c-act")], label="Skipped or rejected reports", rows=True, class_="table--cards rq-table") %}
+    {% for r in lists.closed %}
+    <tr id="r{{ r.id }}">
+      <td class="card-title">{{ domain_link(r) }}</td>
+      {{ channel_cell(r, auto=False) }}
+      {%- set why = r.error or (('by ' ~ r.reviewed_by) if r.reviewed_by else '') %}
+      <td class="rq-td-note">{{ status_pill(r.status) }}{% if why %} <span>{{ why }}</span>{% endif %}</td>
+      <td class="rq-td-age">{{ ui.ago(r.updated_at) }}</td>
+      <td class="actions">{% if r.status == 'skipped' %}{{ row_actions(r) }}{% endif %} <a class="btn btn--quiet btn--sm" href="/reports/{{ r.id }}">Details</a></td>
+    </tr>
+    {% endfor %}
+  {% endcall %}
+  {% else %}
+  {{ ui.empty("Nothing closed.", "Reports you reject, and reports the worker skips, are listed here.") }}
+  {% endif %}
+{% endcall %}
+</div>
+
+{#- ---- setup ----------------------------------------------------------------------------------------- -#}
+<div class="rq-tab" id="setup">
+<div class="rq-setup">
+{% call ui.panel("How reports go out") %}
+  <p class="rq-mode">Mode: {{ mode_pill(cfg.mode) }}</p>
+  <p class="rq-mode-text">{{ banner.text }}</p>
+  <ul class="rq-facts" aria-label="Sending setup">
+    <li class="rq-fact rq-fact--{{ 'green' if cfg.smtp else 'muted' }}">{{ ui.icon('done' if cfg.smtp else 'report', 'rq-fact-ico') }}
+      <p>{% if cfg.smtp %}SMTP for approved emails: on, from <span class="dom">{{ cfg.smtp.sender }}</span> <span class="muted">via {{ cfg.smtp.host }}:{{ cfg.smtp.port }}</span>
+      {%- else %}SMTP for approved emails: off{% endif %}</p></li>
+    <li class="rq-fact rq-fact--{{ 'amber' if cfg.rate_per_hour <= 0 or used * 10 >= cfg.rate_per_hour * 7 else 'muted' }}">{{ ui.icon('clock', 'rq-fact-ico') }}
+      <p>Rate limit: {{ used }} of {{ cfg.rate_per_hour }} sends in the last hour</p></li>
+    <li class="rq-fact rq-fact--{{ 'green' if sandbox.ok else ('amber' if cfg.mode == 'auto' else 'muted') }}">{{ ui.icon('shield' if sandbox.ok else ('alert' if cfg.mode == 'auto' else 'unknown'), 'rq-fact-ico') }}
+      <p>Sandbox verification: {{ 'valid' if sandbox.ok else 'not valid' }} <span class="muted">({{ sandbox.reason }}{% if sandbox.ok and sandbox.egress_country %}, egress {{ sandbox.egress_country }}{% endif %})</span></p></li>
+    <li class="rq-fact rq-fact--{{ 'green' if cfg.reporter_email else 'amber' }}">{{ ui.icon('done' if cfg.reporter_email else 'alert', 'rq-fact-ico') }}
+      <p>{% if cfg.reporter_email %}Reporting as <span class="dom">{{ cfg.reporter_email }}</span>{% else %}REPORTER_EMAIL not set<span class="muted">: Netcraft stays off, and email signatures need your contact details</span>{% endif %}</p></li>
+    <li class="rq-fact rq-fact--muted">{{ ui.icon('sliders', 'rq-fact-ico') }}
+      <p>Automatic reports <span class="muted">(mode auto only): combined score {{ cfg.min_final_score }}+, AI verdict phishing, credential fields on the newest snapshot, to automated channels only</span></p></li>
+    {% for ch, until in paused.items() %}
+    <li class="rq-fact rq-fact--amber">{{ ui.icon('pause', 'rq-fact-ico') }}<p>{{ ch }} asked us to slow down (HTTP 429): paused until {{ until | utc }}</p></li>
+    {% endfor %}
+    <li class="rq-fact rq-fact--{{ 'red' if job.last_run and job.ok is sameas false else 'muted' }}">{{ ui.icon('danger' if job.last_run and job.ok is sameas false else 'refresh', 'rq-fact-ico') }}
+      <p>Worker job "report": {% if job.last_run %}last run {{ ui.ago(job.last_run) }}{% if job.ok is sameas false %}, <b>failed</b>: {{ job.error }}{% elif job.result %} <span class="muted">({% for k, v in job.result.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %})</span>{% endif %}{% else %}has not run yet{% endif %}</p></li>
+  </ul>
+{% endcall %}
+
+{% call ui.panel("Off, and why") %}
+  {% if banner.disabled %}
+  <ul class="rq-offlist">
+    {% for what, why in banner.disabled %}<li><span class="rq-what">{{ what }}</span><span class="rq-why">{{ why }}</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">Every channel and feature is on.</p>{% endif %}
+{% endcall %}
+</div>
+
+{% call ui.panel("Per channel", flush=True) %}
+  {% call ui.table(["Channel", "Kind", ("Waiting", "num"), ("Queued", "num"), ("Sent", "num"), ("Failed", "num"), ("Rejected", "num"), ("Skipped", "num"), ("Last sent", "num")], label="Reports per channel", class_="table--cards rq-chan-table") %}
+    {% for c in per_channel %}
+    <tr><td class="card-title">{{ c.label }}</td><td class="muted" data-label="Kind">{{ kind_label(c.kind) }}</td>
+        <td class="num{{ ' is-zero' if not c.pending }}" data-label="Waiting">{{ c.pending }}</td><td class="num{{ ' is-zero' if not c.queued }}" data-label="Queued">{{ c.queued }}</td>
+        <td class="num{{ ' is-zero' if not c.sent }}" data-label="Sent">{{ c.sent }}</td><td class="num {{ 'rq-failed' if c.failed else 'is-zero' }}" data-label="Failed">{{ c.failed }}</td>
+        <td class="num{{ ' is-zero' if not c.rejected }}" data-label="Rejected">{{ c.rejected }}</td><td class="num{{ ' is-zero' if not c.skipped }}" data-label="Skipped">{{ c.skipped }}</td>
+        <td class="num nowrap muted" data-label="Last sent">{{ ui.ago(c.last_sent) }}</td></tr>
+    {% else %}{{ ui.empty_row(9, "No reports yet.") }}{% endfor %}
+  {% endcall %}
+{% endcall %}
+
+<details class="rq-more panel">
+  <summary><span class="panel-title">Channels from the research that are not used, and why</span>{{ ui.icon("chevron-down", "rq-chev") }}</summary>
+  <ul class="rq-offlist">
+    {% for name, why, source in not_used %}<li><span class="rq-what">{{ name }}</span><span class="rq-why">{{ why }} {{ source }}</span></li>{% endfor %}
+  </ul>
+</details>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ asset('reports.js') }}" defer></script>{% endblock %}

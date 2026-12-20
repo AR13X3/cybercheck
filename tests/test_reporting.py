@@ -1,4 +1,4 @@
-"""Reporting module tests (cybercheck/reporting/, jobs/report.py, web/pages_reports.py).
+"""Reporting module tests (lookalikelog/reporting/, jobs/report.py, web/pages_reports.py).
 
 Offline: the database is an in-memory fake that understands the module's SQL constants, Netcraft is an
 httpx.MockTransport, SMTP is a fake smtplib class, and sockets are blocked.
@@ -22,11 +22,11 @@ import pytest
 import yaml
 from psycopg.types.json import Jsonb
 
-from cybercheck import db, scoring
-from cybercheck.reporting import channels, engine, evidence, mailer, netcraft, texts
-from cybercheck.reporting.common import SendResult
-from cybercheck.reporting.conf import load_config
-from cybercheck.scoring import Watchlist
+from lookalikelog import db, scoring
+from lookalikelog.reporting import channels, engine, evidence, mailer, netcraft, texts
+from lookalikelog.reporting.common import SendResult
+from lookalikelog.reporting.conf import load_config
+from lookalikelog.scoring import Watchlist
 
 ROOT = Path(__file__).resolve().parent.parent
 UTC = timezone.utc
@@ -55,7 +55,7 @@ def offline(monkeypatch):
 
     async def no_ai(conn, domain, channel, facts):
         return None
-    from cybercheck.ai import api
+    from lookalikelog.ai import api
     monkeypatch.setattr(api, "draft_report", no_ai)
 
 
@@ -65,7 +65,7 @@ def run(coro):
 
 def settings(**kw):
     base = dict(reporting_mode="review", auto_report_min_final_score=90, report_rate_per_hour=10,
-                reporter_email="reports@cybercheck.example", netcraft_api_key="", data_dir=Path("/nonexistent"))
+                reporter_email="reports@lookalikelog.example", netcraft_api_key="", data_dir=Path("/nonexistent"))
     base.update(kw)
     return SimpleNamespace(**base)
 
@@ -75,7 +75,7 @@ def cfg(env=None, **kw):
 
 
 SMTP_ENV = {"SMTP_HOST": "smtp.example.org", "SMTP_PORT": "587", "SMTP_USER": "u", "SMTP_PASSWORD": "s3cret-pw",
-            "SMTP_FROM": "reports@cybercheck.example"}
+            "SMTP_FROM": "reports@lookalikelog.example"}
 
 
 def dom(**kw) -> dict:
@@ -362,7 +362,7 @@ def test_email_template_is_factual_and_complete():
                    "commbank.com.au", "a password", "from an Australian network", "Certificate Transparency",
                    "Google Argon 2026h2", "Example Registrar", "IANA ID 9999", "203.0.113.7", "AS64500",
                    "Screenshot: captured", "confirmed it as phishing", "good faith", "No message was received",
-                   "ICANN Registrar Accreditation Agreement", "reports@cybercheck.example"):
+                   "ICANN Registrar Accreditation Agreement", "reports@lookalikelog.example"):
         assert needle in body, needle
     assert not ACCUSATORY.search(body)
     assert "appears to" in body
@@ -380,7 +380,7 @@ def test_brand_mailbox_email_says_no_message_was_received_first():
     assert texts.email_subject("brand:commbank", facts()) == \
         "Possible phishing site impersonating Commonwealth Bank: commbank-login.top"
     sw = texts.manual_item("scamwatch", facts(), dom())["fields"][1]["value"]
-    assert "(CyberCheck; no message was received) and confirmed by a reviewer." in sw
+    assert "(LookalikeLog; no message was received) and confirmed by a reviewer." in sw
 
 
 def test_unreviewed_wording_and_netcraft_reasons():
@@ -420,7 +420,7 @@ def test_manual_items_prefill_the_official_fields():
 
 def test_ai_body_always_gets_disclosure_and_signature():
     body = texts.wrap_ai_body("The site at commbank-login.top imitates the CommBank login page.", facts(), cfg())
-    assert body.startswith("The site at") and "How this was found" in body and "reports@cybercheck.example" in body
+    assert body.startswith("The site at") and "How this was found" in body and "reports@lookalikelog.example" in body
 
 
 # =====================================================================================================
@@ -617,7 +617,7 @@ class FakeDB:
         self.kv: dict = {}
         self.sql: list[tuple[str, tuple]] = []
         self.ids = iter(range(100, 100000))
-        from cybercheck.web import pages_reports as w
+        from lookalikelog.web import pages_reports as w
         self.w = w
         self.h = {
             engine.CANCEL_CLOSED_SQL: self.cancel_closed, engine.RECOVER_ATTEMPTS_SQL: lambda p: [],
@@ -941,8 +941,8 @@ def job(c, client=None):
 
 
 def test_job_module():
-    from cybercheck.jobs import report
-    from cybercheck.worker import Job
+    from lookalikelog.jobs import report
+    from lookalikelog.worker import Job
     assert isinstance(report.JOB, Job) and report.JOB.name == "report" and 30 <= report.JOB.interval <= 120
 
 
@@ -965,7 +965,7 @@ def test_confirmed_domain_end_to_end(fake):
     (req,) = seen
     assert req.url.host == "report.netcraft.com" and req.url.path == "/api/v3/report/urls"
     body = json.loads(req.content)
-    assert body["email"] == "reports@cybercheck.example"
+    assert body["email"] == "reports@lookalikelog.example"
     assert [u["url"] for u in body["urls"]] == ["https://www.commbank-login.top/netbank/logon",
                                                 "https://www.commbank-login.top/"]
     assert all(u["country"] == "AU" for u in body["urls"]) and "human reviewer" in body["reason"]
@@ -1107,7 +1107,7 @@ def test_auto_flagged_email_is_never_sent(fake, fake_smtp):
 
 
 def test_ai_drafts(fake, monkeypatch):
-    from cybercheck.ai import api
+    from lookalikelog.ai import api
     calls = []
 
     async def draft(conn, domain, channel, facts_):
@@ -1123,7 +1123,7 @@ def test_ai_drafts(fake, monkeypatch):
 
 
 def test_reviewer_edits_are_not_overwritten_by_ai(fake, monkeypatch):
-    from cybercheck.ai import api
+    from lookalikelog.ai import api
     f = fake(domains=[dom()])
     run(engine.plan_for_domain(f, cfg(), f.with_have(f.domains[1]), "confirmed"))
     for r in f.reports.values():
@@ -1157,8 +1157,8 @@ def test_netcraft_screenshot_is_attached_as_jpeg(fake, tmp_path):
 def web(monkeypatch, fake, tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from cybercheck.web import pages_reports
-    from cybercheck.web.common import templates
+    from lookalikelog.web import pages_reports
+    from lookalikelog.web.common import templates
 
     state = SimpleNamespace(cfg=cfg(data_dir=tmp_path))
     monkeypatch.setattr(pages_reports, "load_config", lambda: state.cfg)
@@ -1313,14 +1313,14 @@ def test_screenshot_download(web):
 
 
 def test_mailto_link_cannot_add_recipients():
-    from cybercheck.web.pages_reports import mailto_link
+    from lookalikelog.web.pages_reports import mailto_link
     link = mailto_link("a?cc=x@evil.example", "Phishing report: x", "line 1\nline 2 & more")
     assert link.startswith("mailto:a%3Fcc%3Dx@evil.example?subject=Phishing%20report%3A%20x&body=line%201%0Aline")
     assert "&cc=" not in link and mailto_link("not an address", "s", "b") is None
 
 
 def test_templates_never_mark_text_safe():
-    for path in (ROOT / "cybercheck" / "web" / "templates").glob("reports_*.html"):
+    for path in (ROOT / "lookalikelog" / "web" / "templates").glob("reports_*.html"):
         text = path.read_text()
         assert not re.search(r"\|\s*safe\b", text) and "autoescape false" not in text, path.name
         # page scripts load from /static (script-src 'self'); never an inline <script> block
@@ -1329,7 +1329,7 @@ def test_templates_never_mark_text_safe():
 
 
 def test_app_registers_reports_page():
-    import cybercheck.web.app as app_mod
+    import lookalikelog.web.app as app_mod
     assert ("/reports", "Reports") in app_mod.NAV
     paths = {getattr(r, "path", "") for r in app_mod.app.routes}
     assert {"/reports", "/reports/create/{domain_id}", "/reports/{report_id}/approve"} <= paths
@@ -1638,7 +1638,7 @@ def test_recipient_on_the_reported_domain_is_withheld():
     assert to == "" and "reported domain itself" in hint
     to, hint = texts.recipient("hosting_abuse", dom(hosting_abuse_email="noc@mx.evil-host.top"),
                                frozenset({"evil-host.top"}))
-    assert to == "" and "evil-host.top, a domain CyberCheck tracks as suspicious" in hint
+    assert to == "" and "evil-host.top, a domain LookalikeLog tracks as suspicious" in hint
     # unrelated or merely similar names are fine
     assert texts.recipient("hosting_abuse", dom())[0] == "abuse@host.example"
     assert texts.contact_warning("abuse@xcommbank-login.top", dom()) == ""
@@ -1685,7 +1685,7 @@ def test_approve_refuses_an_address_that_may_be_the_attackers(web, fake_smtp):
     assert "msg=unsafe_to" in r.headers["location"] and f.reports[r1]["status"] == "pending_review"
     t = web.get(f"/reports/{r1}").text
     assert "is on the reported domain itself" in t and "mailto:abuse@www.commbank-login.top" not in t
-    # open-commbank.top (domain 3) is a domain CyberCheck tracks
+    # open-commbank.top (domain 3) is a domain LookalikeLog tracks
     r = web.post(f"/reports/{r1}/approve", data={**data, "to": "abuse@open-commbank.top"}, follow_redirects=False)
     assert "msg=unsafe_to" in r.headers["location"] and f.reports[r1]["status"] == "pending_review"
     f.reports[r1]["status"] = "failed"
@@ -1715,7 +1715,7 @@ def test_interrupted_send_is_failed_for_a_reviewer_not_resent():
 def test_shared_platform_abuse_address_is_not_withheld(fake):
     """A kit on commbank-login-au.weebly.com is stored under weebly.com (not in the PSL). Weebly is the
     platform, not the attacker: abuse@weebly.com is the right contact, even though weebly.com is the
-    'reported domain' and is itself tracked (open/confirmed) by CyberCheck."""
+    'reported domain' and is itself tracked (open/confirmed) by LookalikeLog."""
     kit = "commbank-login-au.weebly.com"
     weebly = dom(registered_domain="weebly.com", tld="com", hostnames=[kit], hosting_abuse_email="abuse@weebly.com")
     assert texts.contact_warning("abuse@weebly.com", weebly, frozenset({"weebly.com"})) == ""

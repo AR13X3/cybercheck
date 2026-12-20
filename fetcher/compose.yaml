@@ -1,4 +1,4 @@
-# CyberCheck sandboxed page fetcher: gluetun VPN + the Playwright fetcher that lives in its namespace.
+# LookalikeLog sandboxed page fetcher: gluetun VPN + the Playwright fetcher that lives in its namespace.
 #
 # The integrator adds this to the root docker-compose.yml:
 #     include:
@@ -98,7 +98,7 @@ services:
   # ---- the fetcher: Playwright/Chromium, joins the VPN namespace, no network of its own ----
   fetcher:
     build: .
-    image: cybercheck-fetcher:local
+    image: lookalikelog-fetcher:local
     profiles: ["fetch"]
     network_mode: "service:vpn"
     depends_on:

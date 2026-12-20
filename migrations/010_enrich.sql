@@ -1,10 +1,10 @@
 -- enrich module (DNS / RDAP / ASN, re-check schedule, takedown detection).
 -- Additive only.
 
--- Private per-domain state of the enrich job, written only by cybercheck/enrich.py:
+-- Private per-domain state of the enrich job, written only by lookalikelog/enrich.py:
 --   dns          last definitive DNS state (resolves | nxdomain | no_answer), ignoring lookup errors
 --   dns_err      consecutive DNS lookup errors
---   resolved_at  first time CyberCheck saw the domain resolve (ISO timestamp)
+--   resolved_at  first time LookalikeLog saw the domain resolve (ISO timestamp)
 --   rdap_at      last RDAP lookup that got an answer (or found the TLD has no RDAP)
 --   rdap_fail / rdap_fail_at   consecutive RDAP errors, for back-off
 --   ip           primary IP the asn / hosting columns describe

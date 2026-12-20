@@ -1,6 +1,6 @@
 # Sandboxed page fetcher: verified research
 
-Topic: the isolated headless-Chromium fetcher for CyberCheck on a home server (Docker 29.5, Compose v5, Ubuntu 26.04, Tailscale installed). Fact-checked on 2026-11-15 against primary sources: GitHub API, Docker Hub and MCR registries, gluetun source at tag v3.41.3, Playwright source and docs at v1.65.1/v1.65.2, the Docker and Chrome docs, and the Mullvad relay API. Nothing was installed or run against the host's Docker. The source repos were only cloned into a scratch directory to read them.
+Topic: the isolated headless-Chromium fetcher for LookalikeLog on a home server (Docker 29.5, Compose v5, Ubuntu 26.04, Tailscale installed). Fact-checked on 2026-11-15 against primary sources: GitHub API, Docker Hub and MCR registries, gluetun source at tag v3.41.3, Playwright source and docs at v1.65.1/v1.65.2, the Docker and Chrome docs, and the Mullvad relay API. Nothing was installed or run against the host's Docker. The source repos were only cloned into a scratch directory to read them.
 
 ## Summary
 
@@ -241,7 +241,7 @@ Topic: the isolated headless-Chromium fetcher for CyberCheck on a home server (D
    - Add a route handler that aborts private, loopback, CGNAT and link-local IP literals.
    - Capture a WebP screenshot, `page.url`, the redirect chain and `page.content()`.
    - Treat the network controls as the real boundary and the route handler as defence in depth.
-5. **Gating**: pass every isolation test before CyberCheck sends any automatic report. Check `/v1/publicip/ip` (country Australia) at the start of each batch, and fail closed if it doesn't match.
+5. **Gating**: pass every isolation test before LookalikeLog sends any automatic report. Check `/v1/publicip/ip` (country Australia) at the start of each batch, and fail closed if it doesn't match.
 6. **Own VPS**: if you use your own VPS as the VPN server, firewall its FORWARD chain against private, CGNAT, metadata and ULA destinations from wg0 first. This is my analysis, which follows from fact 7.
 7. **Monitoring**: add uptime monitors (Uptime Kuma or similar) for gluetun and the fetcher API.
 
@@ -253,4 +253,4 @@ Topic: the isolated headless-Chromium fetcher for CyberCheck on a home server (D
 4. What fraction of Australian smishing pages return decoys or nothing from Mullvad or Proton datacenter exits? Is a residential Australian exit (a second custom WireGuard endpoint) worth the cost and the ethics or terms-of-service review?
 5. How does Chrome's Local Network Access behave under Playwright when nothing grants the permission?
 6. Re-check the control-server auth defaults and the DNS variable names when v3.42 is released. Master has already removed the public role and renamed DNS options.
-7. Should CyberCheck do its own DNS resolution for scoring (outside the fetcher), so that a phishing domain resolving to a private or CGNAT IP is recorded as a signal rather than hidden by gluetun's filter?
+7. Should LookalikeLog do its own DNS resolution for scoring (outside the fetcher), so that a phishing domain resolving to a private or CGNAT IP is recorded as a signal rather than hidden by gluetun's filter?

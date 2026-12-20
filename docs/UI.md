@@ -1,4 +1,4 @@
-# CyberCheck dashboard UI
+# LookalikeLog dashboard UI
 
 Black and white, with one orange used sparingly. One white window sits on a grey page: a light grey sidebar, a
 hairline, the main area. Cards are white with a thin edge, rows are light grey strips, numbers are small. A reviewer
@@ -7,13 +7,13 @@ building a page: principles, tokens, the window, components (each with its macro
 
 | File | What |
 |---|---|
-| `cybercheck/web/templates/base.html` | the window: icon sprite, sidebar (brand, search, nav, health, AI spend), phone bar and menu sheet, main area, toasts |
-| `cybercheck/web/templates/_brand_mark.html` | the mark (a white open ring with an orange point on an ink tile), included twice by base.html |
-| `cybercheck/web/templates/_ui.html` | Jinja macros for every component: `{% import "_ui.html" as ui %}` |
-| `cybercheck/web/static/app.css` | font, tokens, window, components, historical class names |
-| `cybercheck/web/static/app.js` | `window.CC`: shortcuts, dialogs, toasts, tooltips, lightbox, fetch, polling, health, canvas helpers |
-| `cybercheck/web/static/fonts/Inter-latin.woff2` | the one bundled font (variable weight; SIL OFL 1.1, licence in `Inter-OFL.txt`) |
-| `cybercheck/web/common.py` | the health line, nav groups, number and chart geometry, `asset()`, filters `ago iso utc compact resample` |
+| `lookalikelog/web/templates/base.html` | the window: icon sprite, sidebar (brand, search, nav, health, AI spend), phone bar and menu sheet, main area, toasts |
+| `lookalikelog/web/templates/_brand_mark.html` | the mark (a white open ring with an orange point on an ink tile), included twice by base.html |
+| `lookalikelog/web/templates/_ui.html` | Jinja macros for every component: `{% import "_ui.html" as ui %}` |
+| `lookalikelog/web/static/app.css` | font, tokens, window, components, historical class names |
+| `lookalikelog/web/static/app.js` | `window.CC`: shortcuts, dialogs, toasts, tooltips, lightbox, fetch, polling, health, canvas helpers |
+| `lookalikelog/web/static/fonts/Inter-latin.woff2` | the one bundled font (variable weight; SIL OFL 1.1, licence in `Inter-OFL.txt`) |
+| `lookalikelog/web/common.py` | the health line, nav groups, number and chart geometry, `asset()`, filters `ago iso utc compact resample` |
 | `_row.html`, `ops_macros.html`, `reports_macros.html` | macros shared by the triage, operations and reports pages |
 | `overview.css/js`, `triage.css/js`, `reports.css/js`, `ops.css/js` | one stylesheet and script per page group |
 
@@ -138,7 +138,7 @@ when something needs attention, with a tooltip that names it. The sheet opens wi
 takes the focus, locks the page scroll and closes on Esc or a click outside. In a window under 760 px tall the health
 list shows only what needs attention, plus the AI spend.
 
-Blocks: `title` (`CyberCheck · Review queue`), `body`, `flash`, `head` (a page stylesheet, `{{ asset('x.css') }}`),
+Blocks: `title` (`LookalikeLog · Review queue`), `body`, `flash`, `head` (a page stylesheet, `{{ asset('x.css') }}`),
 `scripts` (a page script with `defer`, after app.js), `body_class`, `page_id` (becomes `data-page`). `asset("name")`
 returns `/static/name?v=<content hash>`.
 
@@ -273,7 +273,7 @@ A pill is a small grey chip with a word; only its glyph carries the tone.
 | `tier_pill(tier)` | high ▲ (orange), review ◆, watch ○ (plain muted text) |
 | `status_pill(status)` | open ○ (outline), confirmed phishing ✕ (orange), false positive ✓, benign ✓ |
 | `verdict_pill(verdict, confidence=None)` | "AI phishing 97%" ■ (orange), suspicious ▲, benign ✓, parked –, error !; without a verdict, muted text |
-| `live_pill(state)` | live ● (orange), down ○, no DNS ○, blocked ▲, not checked ?. Pass `r \| current_state`, never `r.live_state`: that stays `live` when the name is gone (cybercheck/liveness.py) |
+| `live_pill(state)` | live ● (orange), down ○, no DNS ○, blocked ▲, not checked ?. Pass `r \| current_state`, never `r.live_state`: that stays `live` when the name is gone (lookalikelog/liveness.py) |
 | `health_pill(state, text=None)` | ok, warn, down, off, unknown |
 | `pill(text, tone="muted", glyph=None, title=None)` | tones `teal green amber red violet muted outline` |
 
@@ -545,7 +545,7 @@ Reports and Domains, below 900 px on `/live/list`, below 600 px for any other `t
 
 ## Adding a page
 
-1. Write `cybercheck/web/pages_<name>.py` with `register(app, templates, nav)`: append `(path, label)` to `nav`, add the
+1. Write `lookalikelog/web/pages_<name>.py` with `register(app, templates, nav)`: append `(path, label)` to `nav`, add the
    routes, and list the module in `register_module_routes()` in app.py. Give the path a group, label, icon and chord in
    `common.py`.
 2. The template extends `base.html`, imports `_ui.html`, opens with `ui.page_head` (the same icon as the nav) and uses

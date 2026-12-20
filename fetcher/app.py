@@ -1,4 +1,4 @@
-"""CyberCheck sandboxed page fetcher.
+"""LookalikeLog sandboxed page fetcher.
 
 This is the ONLY component that visits suspicious sites, and it runs inside the gluetun VPN network
 namespace (fetcher/compose.yaml), so every request it makes leaves through the VPN or not at all. It
@@ -725,7 +725,7 @@ async def lifespan(_app):
         await pool.stop()
 
 
-app = FastAPI(title="CyberCheck fetcher", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="LookalikeLog fetcher", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def _auth(request: Request, authorization: str | None) -> None:

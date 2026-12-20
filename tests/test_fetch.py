@@ -1,5 +1,5 @@
-"""Tests for the fetch worker side (cybercheck.jobs.fetch, cybercheck.jobs.retention,
-cybercheck.fetch_client). Offline: a fake fetcher client, a fake database pool, a temp data dir."""
+"""Tests for the fetch worker side (lookalikelog.jobs.fetch, lookalikelog.jobs.retention,
+lookalikelog.fetch_client). Offline: a fake fetcher client, a fake database pool, a temp data dir."""
 from __future__ import annotations
 
 import asyncio
@@ -11,9 +11,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from cybercheck import db
-from cybercheck.fetch_client import FetchClient
-from cybercheck.jobs import fetch, retention
+from lookalikelog import db
+from lookalikelog.fetch_client import FetchClient
+from lookalikelog.jobs import fetch, retention
 
 UTC = timezone.utc
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -246,7 +246,7 @@ def _webp_b64():
 
 
 class FakeFetchClient:
-    """Replaces cybercheck.jobs.fetch.FetchClient. Class attributes set per test."""
+    """Replaces lookalikelog.jobs.fetch.FetchClient. Class attributes set per test."""
     health_data = {"ok": True, "egress_ip": "203.0.113.5", "egress_country": "Australia"}
     responder = None
     configured = True
@@ -309,7 +309,7 @@ def test_run_once_stores_live_page(monkeypatch, tmp_path):
     FakeFetchClient.responder = staticmethod(responder)
     monkeypatch.setattr(fetch, "FetchClient", FakeFetchClient)
 
-    from cybercheck import scoring
+    from lookalikelog import scoring
 
     class FakeBrand:
         id = "commbank"; name = "Commonwealth Bank"; keywords = ["commbank", "netbank"]
@@ -356,7 +356,7 @@ def test_screenshot_dedup_reuses_previous_file(monkeypatch, tmp_path):
     state = {}
     result = {"ok": True, "http_status": 200, "final_url": "https://x.top/", "url": "https://x.top/",
               "title": "t", "screenshot_webp_b64": _webp_b64(), "html": "<html>x</html>", "forms": []}
-    from cybercheck.pagefeatures import extract
+    from lookalikelog.pagefeatures import extract
     feats = extract(result, {"registered_domain": "x.top"}, None)
     run(store.save_page(conn, dom(), "mobile", result, feats, state))
     first_files = list((tmp_path / "screenshots" / "1").glob("*.webp"))
@@ -474,7 +474,7 @@ def _wire(monkeypatch, tmp_path, conn, responder, health=None):
     monkeypatch.setattr(fetch, "FetchClient", FakeFetchClient)
     monkeypatch.setattr(db, "pool", lambda: _async(FakePool(conn)))
     monkeypatch.setattr(fetch, "settings", lambda: _settings(tmp_path))
-    from cybercheck import scoring
+    from lookalikelog import scoring
     monkeypatch.setattr(scoring, "default_watchlist", lambda: None)
 
 
@@ -537,7 +537,7 @@ def test_dedup_rewrites_when_previous_file_was_deleted(tmp_path):
     state = {}
     result = {"ok": True, "http_status": 200, "final_url": "https://x.top/", "url": "https://x.top/",
               "title": "t", "screenshot_webp_b64": _webp_b64(), "html": "<html>x</html>", "forms": []}
-    from cybercheck.pagefeatures import extract
+    from lookalikelog.pagefeatures import extract
     feats = extract(result, {"registered_domain": "x.top"}, None)
     run(store.save_page(conn, dom(), "mobile", result, feats, state))
     for f in (tmp_path / "screenshots" / "1").glob("*.webp"):
@@ -802,7 +802,7 @@ def test_compose_isolation_invariants():
 # is the only job that records a takedown.
 
 def test_tracked_fetching_ends_with_enrichs_tracking_window():
-    from cybercheck import enrich
+    from lookalikelog import enrich
     cfg = enrich.EnrichConfig()
     d = dom(ai_verdict="phishing", first_seen=NOW - timedelta(days=40), watch_until=NOW - timedelta(days=26))
     assert not fetch.is_tracked(d, NOW)
@@ -830,7 +830,7 @@ def test_tracking_window_follows_enrich_track_days(monkeypatch):
 
 
 def test_due_sql_bounds_tracked_domains_like_enrich_revive():
-    from cybercheck import enrich
+    from lookalikelog import enrich
     due = " ".join(fetch.DUE_SQL.split())
     revive = " ".join(enrich.REVIVE_SQL.split())
     anchor = ("GREATEST(first_seen, reported_at, CASE WHEN status = 'confirmed' THEN status_changed_at END) "
@@ -861,7 +861,7 @@ def _page_result(**kw):
 
 
 def test_low_disk_skips_snapshot_files_but_keeps_the_row(monkeypatch, tmp_path):
-    from cybercheck.pagefeatures import extract
+    from lookalikelog.pagefeatures import extract
     monkeypatch.setattr(fetch, "_free_bytes", lambda p: 2 * 1024 ** 3)       # 2 GB free
     store = fetch.Store(tmp_path, retain_days=30, min_free_gb=10)
     conn = FakeConn()
@@ -900,7 +900,7 @@ def test_free_bytes_walks_up_to_an_existing_directory(tmp_path):
 # Orphans: files written by a save that then fails are removed again, and no .tmp is left.
 
 def test_failed_save_removes_the_files_it_wrote(monkeypatch, tmp_path):
-    from cybercheck.pagefeatures import extract
+    from lookalikelog.pagefeatures import extract
     real = fetch._write_file
 
     def flaky(data_dir, rel, data):
@@ -919,7 +919,7 @@ def test_failed_save_removes_the_files_it_wrote(monkeypatch, tmp_path):
 
 
 def test_failed_path_update_removes_both_files(tmp_path):
-    from cybercheck.pagefeatures import extract
+    from lookalikelog.pagefeatures import extract
 
     class BrokenUpdate(FakeConn):
         async def execute(self, sql, params=None):
@@ -1019,7 +1019,7 @@ def test_request_the_healthy_fetcher_cannot_answer_is_backed_off_not_retried_eve
                               dom(id=2, hostnames=["fine.top"], hostname="fine.top", registered_domain="fine.top")])
     monkeypatch.setattr(db, "pool", lambda: _async(FakePool(conn)))
     monkeypatch.setattr(fetch, "settings", lambda: _settings(tmp_path))
-    from cybercheck import scoring
+    from lookalikelog import scoring
     monkeypatch.setattr(scoring, "default_watchlist", lambda: None)
     out = run(fetch.run_once(SimpleNamespace(log=_log())))
     assert "stopped" not in out and out["fetched"] == 2
@@ -1038,8 +1038,8 @@ def _client_with(handler):
 
 
 def test_fetch_client_oversize_and_garbage_are_fetcher_faults(monkeypatch):
-    from cybercheck import fetch_client
-    from cybercheck.pagefeatures import page_loaded
+    from lookalikelog import fetch_client
+    from lookalikelog.pagefeatures import page_loaded
 
     async def go():
         monkeypatch.setattr(fetch_client, "MAX_RESPONSE_BYTES", 1000)
@@ -1057,7 +1057,7 @@ def test_fetch_client_oversize_and_garbage_are_fetcher_faults(monkeypatch):
 
 
 def test_fetch_client_limit_covers_the_fetchers_cap(monkeypatch):
-    from cybercheck import fetch_client
+    from lookalikelog import fetch_client
     app = _load_fetcher_app(monkeypatch)
     assert fetch_client.MAX_RESPONSE_BYTES >= app.MAX_RESPONSE_BYTES
 
@@ -1348,7 +1348,7 @@ def test_fetcher_never_answers_500_for_an_unencodable_result(monkeypatch):
 
 
 def test_fetcher_caps_html_by_bytes_and_the_response_fits_the_worker(monkeypatch):
-    from cybercheck import fetch_client
+    from lookalikelog import fetch_client
     for html in ("\U0001F600" * 2_000_000, "\x01" * 2_000_000, '"' * 3_000_000, "é" * 2_500_000):
         many = [{"action": "https://e.top/" + "é" * 3000, "method": "post",
                  "inputs": [{"type": "text", "name": "\U0001F600" * 200, "autocomplete": "x" * 100,

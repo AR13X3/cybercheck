@@ -10,10 +10,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from cybercheck import config, db
-from cybercheck.web import app as app_mod
-from cybercheck.web import common
-from cybercheck.web.common import same_origin
+from lookalikelog import config, db
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import common
+from lookalikelog.web.common import same_origin
 
 LOCAL = "http://127.0.0.1:8430"
 LOCALHOST = "http://localhost:8430"
@@ -381,7 +381,7 @@ def spy(monkeypatch):
         raise HTTPException(418, "passed same_origin")
     patched = []
     for name, mod in list(sys.modules.items()):
-        if name.startswith("cybercheck.web") and getattr(mod, "same_origin", None) is real:
+        if name.startswith("lookalikelog.web") and getattr(mod, "same_origin", None) is real:
             monkeypatch.setattr(mod, "same_origin", checked)
             patched.append(name)
 
@@ -396,7 +396,7 @@ def test_all_post_routes_are_known(spy):
     assert {"/domain/{domain_id}/status", "/bot/chat/{chat_id}/status", "/blocklist/rebuild",
             "/blocklist/{domain_id}/exclude", "/blocklist/{domain_id}/include", "/reports/create/{domain_id}",
             "/reports/{report_id}/approve"} <= paths
-    assert "cybercheck.web.app" in spy
+    assert "lookalikelog.web.app" in spy
 
 
 @pytest.mark.parametrize("name,base_url,extra,origin,who", SITES, ids=SITE_IDS)
@@ -511,7 +511,7 @@ def test_health_checks_for_uptime_kuma(tmp_path, monkeypatch):
     f.write_text("not json")
     assert client(LOCAL).get("/healthz/sandbox").status_code == 503
 
-    from cybercheck import fetch_client
+    from lookalikelog import fetch_client
 
     class FC:
         def __init__(self, *a, **k):
@@ -725,7 +725,7 @@ def test_every_template_and_static_file_follows_the_csp():
         assert not re.search(r"<[^>]+\son[a-z]+\s*=", src), path.name
         assert not re.search(r"\|\s*safe\b", src) and "Markup" not in src and "autoescape" not in src, path.name
         assert not re.search(r"(?:src|href)=\"(?:https?:)?//", src), path.name
-    from cybercheck.web import pages_live
+    from lookalikelog.web import pages_live
     assert not re.search(r"\sstyle\s*=|<style|<script(?![^>]*\bsrc=)|\|\s*safe\b", pages_live.LIST_TEMPLATE)
     for path in sorted(p for p in (web / "static").rglob("*") if p.is_file()):
         if path.parent.name == "fonts":

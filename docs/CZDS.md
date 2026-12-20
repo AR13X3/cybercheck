@@ -1,14 +1,14 @@
 # CZDS: newly registered domains from ICANN zone files
 
-CyberCheck's main feed is the Certificate Transparency stream: it sees a phishing domain minutes after
+LookalikeLog's main feed is the Certificate Transparency stream: it sees a phishing domain minutes after
 its TLS certificate is issued. ICANN's Centralized Zone Data Service (CZDS) adds a second, slower feed:
 the daily zone file of each gTLD, which lists every delegated domain, including domains that never get
-a certificate. CyberCheck compares each day's file with the previous day's, scores the names that are
+a certificate. LookalikeLog compares each day's file with the previous day's, scores the names that are
 new, and stores the hits like CT hits (`source = 'czds'`). From there they are enriched, fetched, judged
 and reported in the normal way.
 
 Facts and sources: [docs/research/czds.md](research/czds.md) and [czds.yaml](research/czds.yaml)
-(verified 2026-11-15). Code: `cybercheck/czds.py`, job `cybercheck/jobs/czds.py`, dashboard `/czds`.
+(verified 2026-11-15). Code: `lookalikelog/czds.py`, job `lookalikelog/jobs/czds.py`, dashboard `/czds`.
 
 ## What CZDS can and cannot give you
 
@@ -25,9 +25,9 @@ Facts and sources: [docs/research/czds.md](research/czds.md) and [czds.yaml](res
 
 1. Create an ICANN Account at <https://czds.icann.org> and fill in the CZDS profile: organisation,
    contact name, address, phone, fax, email, and the **IP address you will download from**. "All information
-   must be verifiable by the registry operator." Use the CyberCheck host's normal public IPv4 address, not the
+   must be verifiable by the registry operator." Use the LookalikeLog host's normal public IPv4 address, not the
    sandbox VPN's.
-   CyberCheck downloads over IPv4 only, as the API spec says.
+   LookalikeLog downloads over IPv4 only, as the API spec says.
 2. Accept the CZDS Terms of Use. **Do not share the login with anyone** (Terms of Use s2.3(b) forbids
    sharing access).
 3. Request each TLD separately. Give the same reason for every request, for example:
@@ -45,7 +45,7 @@ Facts and sources: [docs/research/czds.md](research/czds.md) and [czds.yaml](res
    turns renewal off. In that case, request an extension in the portal within 30 days of expiry. It must be
    approved **before** the expiry date.
 6. **SFTP-only TLDs.** Some TLDs can be downloaded only by SFTP from the registry. You enter IP addresses
-   in the portal, and you get a host, user name and password instead of an HTTP download. CyberCheck only
+   in the portal, and you get a host, user name and password instead of an HTTP download. LookalikeLog only
    downloads over HTTPS. The research could not confirm how such a zone shows up in the API. If it is missing
    from the download list, it stays at "not approved" on the dashboard; if it is listed, its download fails
    with an HTTP error shown on the dashboard. Check each approval's details in the portal.
@@ -115,7 +115,7 @@ nearly due, so each zone is downloaded at roughly the same time every day.
 2. **List approved zones** (`GET /czds/downloads/links`) at most every 12 hours, and shortly before a
    download. A configured zone that disappears from the list is marked **revoked** on the dashboard and in
    the job result. In January 2026 a CZDS fault revoked every user's .top access, so watch for this.
-3. **For each configured, approved zone, at most once per 24 hours** (CZDS T&C s1.8; CyberCheck keeps a
+3. **For each configured, approved zone, at most once per 24 hours** (CZDS T&C s1.8; LookalikeLog keeps a
    24 h 5 min gap) and only inside the window, one zone at a time:
    - one `HEAD`. If `Last-Modified` and `Content-Length` match the file already processed, the zone is
      skipped until the next day;
@@ -167,12 +167,12 @@ Before each download the job checks that the disk has room for 1.6 times the exp
 `CZDS_MIN_FREE_GB`. Otherwise the zone shows `low_disk` and waits. Download time depends on the line:
 4.5 GB takes about 6 minutes at 100 Mbit/s.
 
-## Terms of use: what CyberCheck does and what you must not do
+## Terms of use: what LookalikeLog does and what you must not do
 
 The zone data is licensed by each registry (CZDS Terms & Conditions v1.00):
 
 - **No redistribution** (s1.6). Zone files, name lists, diffs, keyword matches and NS records are never
-  published, served by the dashboard or exported. The dashboard shows only counts and CyberCheck's own
+  published, served by the dashboard or exported. The dashboard shows only counts and LookalikeLog's own
   scored hits. The blocklist module never reads zone data, and domains first found through CZDS
   (`source = 'czds'`) are held out of the public blocklist until `BLOCKLIST_CZDS_TERMS_OK=yes`. Set that only
   once the blocklist licence (`BLOCKLIST_LICENSE`) forbids recipients the s1.1 uses (marketing, high-volume
@@ -207,7 +207,7 @@ What happens to the zone data in `data/czds` (T&C s1.4: copy only what is needed
 
 So to stop using CZDS, remove the credentials or turn the job off, and restart the worker
 (`docker compose up -d --force-recreate worker`); the lists are gone about 7 days later. To delete them at
-once, restart the worker first (so no download is in progress), then, in the CyberCheck folder:
+once, restart the worker first (so no download is in progress), then, in the LookalikeLog folder:
 
 ```
 rm -rf data/czds

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in CyberCheck does not work as documented.
+description: Something in LookalikeLog does not work as documented.
 labels: ["bug"]
 body:
   - type: markdown

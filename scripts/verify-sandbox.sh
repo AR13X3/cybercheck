@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberCheck: prove the sandboxed fetcher is actually isolated, then (only if every test passes) write
+# LookalikeLog: prove the sandboxed fetcher is actually isolated, then (only if every test passes) write
 # data/sandbox_verified.json. Automatic reporting requires that file to exist and be <= 30 days old.
 #
 # Run on the HOST that runs the stack, from anywhere, after the fetch stack is up:

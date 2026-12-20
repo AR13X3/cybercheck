@@ -19,7 +19,7 @@ body:
     id: proposal
     attributes:
       label: Your proposal
-      description: What should CyberCheck do? Mention settings, dashboard pages or reporting channels it would touch.
+      description: What should LookalikeLog do? Mention settings, dashboard pages or reporting channels it would touch.
     validations:
       required: true
   - type: textarea

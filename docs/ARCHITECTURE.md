@@ -1,6 +1,6 @@
-# CyberCheck architecture and module contracts
+# LookalikeLog architecture and module contracts
 
-CyberCheck finds phishing domains that impersonate Australian brands soon after they appear, checks
+LookalikeLog finds phishing domains that impersonate Australian brands soon after they appear, checks
 them safely, and helps get them blocked and taken down.
 
 ```
@@ -29,7 +29,7 @@ web dashboard (FastAPI, 127.0.0.1:8430; other devices via a private proxy such a
 - **False positives are the main risk.** Reports go out automatically only through channels built for
   automated reports and only above `AUTO_REPORT_MIN_FINAL_SCORE` with corroborating page evidence;
   everything else is a draft for human review. All outgoing reports are rate-limited.
-- **Cost cap.** All AI calls go through `cybercheck.ai` which enforces `AI_DAILY_BUDGET_USD` and
+- **Cost cap.** All AI calls go through `lookalikelog.ai` which enforces `AI_DAILY_BUDGET_USD` and
   `AI_MONTHLY_BUDGET_USD` using the `ai_calls` table.
 - Keep memory low: it is meant to fit on a small home server or VPS next to other services (the
   `mem_limit`s of the whole stack, fetcher included, add up to under 4 GB). Every container has `mem_limit`.
@@ -38,16 +38,16 @@ web dashboard (FastAPI, 127.0.0.1:8430; other devices via a private proxy such a
 
 | Path | Owner | What |
 |---|---|---|
-| `cybercheck/config.py` | core | `settings()` from env. Modules needing a new setting read `os.environ` in their own module and document it. |
-| `cybercheck/db.py` | core | `await db.pool()` (psycopg 3 async pool, dict rows, autocommit), `connect_sync()`, `jsonb()`, `add_event(conn, domain_id, kind, detail)`, `kv_get/kv_set`, `migrate()` |
-| `cybercheck/scoring.py` | core | `default_watchlist().score_hostname(host) -> Hit|None`; `Watchlist.brands[brand_id].name/official_domains` |
-| `cybercheck/store.py` | core | `await store_hit(conn, hit, source, issuer, ct_log) -> (domain_id, inserted)` |
-| `cybercheck/worker.py` | core | `Job(name, interval, run, initial_delay=5, enabled_by_default=True)`; modules put `JOB = Job(...)` in `cybercheck/jobs/<name>.py`; `run(ctx)` gets `JobContext(settings, log, state)` and returns a small dict shown on the dashboard |
-| `cybercheck/web/common.py` | core | `templates`, `fetchall`, `fetchone`, `same_origin(request)` (call on every POST: refuses a Host outside `WEB_ALLOWED_HOSTS` (default: loopback plus `WEB_PUBLIC_HOSTNAME`) and any POST without same-origin evidence), `allowed_hosts()`, `host_allowed()`, `origin_allowed()`, `reviewer(request)`, nav list `templates.env.globals["nav"]`. A middleware refuses every request whose Host is not allowlisted (DNS rebinding). |
-| `cybercheck/web/pages_<mod>.py` | module | `def register(app, templates, nav)`: add routes and `nav.append((path, label))`. Templates go in `cybercheck/web/templates/<mod>_*.html` and extend `base.html` (see `domain.html` for style classes). |
-| `cybercheck/ai/api.py` | ai | public AI functions (see docstrings). Others import only this. |
-| `cybercheck/confidence.py` | ai | `compute_final_score(domain, page, ai) -> (int, reasons)`; `NO_EVIDENCE_CAP = 89`: without a loaded snapshot ON THE DOMAIN ITSELF that asks for credentials plus an AI phishing verdict, `final_score` never exceeds it, whatever the settings. Blocklist and auto-report floors are >= 90 and rely on this. `snapshot_on_domain(page, registered_domain)`. |
-| `cybercheck/fetch_client.py` | fetch | worker-side client for the fetcher API |
+| `lookalikelog/config.py` | core | `settings()` from env. Modules needing a new setting read `os.environ` in their own module and document it. |
+| `lookalikelog/db.py` | core | `await db.pool()` (psycopg 3 async pool, dict rows, autocommit), `connect_sync()`, `jsonb()`, `add_event(conn, domain_id, kind, detail)`, `kv_get/kv_set`, `migrate()` |
+| `lookalikelog/scoring.py` | core | `default_watchlist().score_hostname(host) -> Hit|None`; `Watchlist.brands[brand_id].name/official_domains` |
+| `lookalikelog/store.py` | core | `await store_hit(conn, hit, source, issuer, ct_log) -> (domain_id, inserted)` |
+| `lookalikelog/worker.py` | core | `Job(name, interval, run, initial_delay=5, enabled_by_default=True)`; modules put `JOB = Job(...)` in `lookalikelog/jobs/<name>.py`; `run(ctx)` gets `JobContext(settings, log, state)` and returns a small dict shown on the dashboard |
+| `lookalikelog/web/common.py` | core | `templates`, `fetchall`, `fetchone`, `same_origin(request)` (call on every POST: refuses a Host outside `WEB_ALLOWED_HOSTS` (default: loopback plus `WEB_PUBLIC_HOSTNAME`) and any POST without same-origin evidence), `allowed_hosts()`, `host_allowed()`, `origin_allowed()`, `reviewer(request)`, nav list `templates.env.globals["nav"]`. A middleware refuses every request whose Host is not allowlisted (DNS rebinding). |
+| `lookalikelog/web/pages_<mod>.py` | module | `def register(app, templates, nav)`: add routes and `nav.append((path, label))`. Templates go in `lookalikelog/web/templates/<mod>_*.html` and extend `base.html` (see `domain.html` for style classes). |
+| `lookalikelog/ai/api.py` | ai | public AI functions (see docstrings). Others import only this. |
+| `lookalikelog/confidence.py` | ai | `compute_final_score(domain, page, ai) -> (int, reasons)`; `NO_EVIDENCE_CAP = 89`: without a loaded snapshot ON THE DOMAIN ITSELF that asks for credentials plus an AI phishing verdict, `final_score` never exceeds it, whatever the settings. Blocklist and auto-report floors are >= 90 and rely on this. `snapshot_on_domain(page, registered_domain)`. |
+| `lookalikelog/fetch_client.py` | fetch | worker-side client for the fetcher API |
 | `fetcher/` | fetch | fetcher image, `fetcher/compose.yaml` (vpn + fetcher), `vpn.env.example`, isolation test script |
 | `migrations/NNN_<mod>.sql` | module | ranges: 010 enrich, 020 fetch, 030 ai, 040 reporting, 050 blocklist, 060 czds, 070 bot, 080+ core. Additive only (new tables, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`). |
 | `tests/test_<mod>.py` | module | pytest, must run without network or database (mock them) |
@@ -73,7 +73,7 @@ Who writes which columns:
 | `blocklisted`, `blocklist_expires_at` | blocklist |
 
 `live_state` is what the fetcher saw on its last visit, and it visits only names that resolve and have no takedown: a page
-that was live keeps `live` for good once its name is gone. Never count, filter or show it on its own. `cybercheck/liveness.py`
+that was live keeps `live` for good once its name is gone. Never count, filter or show it on its own. `lookalikelog/liveness.py`
 has the rule, the same one the blocklist uses: `LIVE_SQL` in a query, `is_live(row)` and `current_state(row)` for a row
 (`r | current_state` in a template). A name that is gone (`nxdomain`) or a takedown after the last live check is not live.
 The column is not corrected, because enrich reads `down` as a takedown signal (`http_gone`).

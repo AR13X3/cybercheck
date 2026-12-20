@@ -11,10 +11,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from cybercheck import blocklist as bl
-from cybercheck import czds
-from cybercheck.web import app as app_mod
-from cybercheck.web import common, pages_ai, pages_blocklist, pages_bot, pages_czds, pages_takedown
+from lookalikelog import blocklist as bl
+from lookalikelog import czds
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import common, pages_ai, pages_blocklist, pages_bot, pages_czds, pages_takedown
 
 LOCAL = "http://127.0.0.1:8430"
 NOW = datetime.now(timezone.utc)

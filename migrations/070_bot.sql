@@ -1,4 +1,4 @@
--- Telegram forwarding bot (cybercheck/bot.py, dashboard page /bot).
+-- Telegram forwarding bot (lookalikelog/bot.py, dashboard page /bot).
 -- No message text is ever stored: only chat records with counters, and the domains found per message.
 
 -- One row per Telegram chat that has talked to the bot.

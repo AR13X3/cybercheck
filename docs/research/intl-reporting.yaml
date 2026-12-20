@@ -22,7 +22,7 @@ channels:
       listed as possible responses, but nothing says when they occur.
     payload_example: |
       {
-        "email": "reports@cybercheck.example",
+        "email": "reports@lookalikelog.example",
         "reason": "Newly registered lookalike domain found in CT logs; impersonates an Australian brand",
         "skip_invalid_urls": true,
         "urls": [
@@ -139,7 +139,7 @@ channels:
     eligibility_cost: >-
       "In a formal feature freeze and closed to new orders ahead of full deprecation no later
       than December 31, 2027". "The final date to renew existing contracts is December 31, 2026."
-      "We no longer accept new contracts or expansions." CyberCheck cannot get access.
+      "We no longer accept new contracts or expansions." LookalikeLog cannot get access.
     evidence_expected: >-
       Clear evidence of a policy violation, e.g. social-engineering content that "mimics a
       legitimate online brand (brand name, logo, look and feel)" or asks for credentials.
@@ -280,9 +280,9 @@ channels:
     payload_example: |
       {
         "act": "abuse_phishing",
-        "name": "CyberCheck abuse desk",
-        "email": "reports@cybercheck.example",
-        "email2": "reports@cybercheck.example",
+        "name": "LookalikeLog abuse desk",
+        "email": "reports@lookalikelog.example",
+        "email2": "reports@lookalikelog.example",
         "urls": "https://parcel-redelivery.example/au/track\nhttps://parcel-redelivery.example/au/pay",
         "justification": "Phishing page impersonating Australia Post; collects card details. Geofenced: visible only from Australian IPs with a mobile user agent.",
         "host_notification": "send",

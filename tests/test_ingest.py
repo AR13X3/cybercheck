@@ -1,4 +1,4 @@
-"""Tests for the CT ingest writer (cybercheck/ingest.py): hits survive a database outage. No network, no database."""
+"""Tests for the CT ingest writer (lookalikelog/ingest.py): hits survive a database outage. No network, no database."""
 from __future__ import annotations
 
 import asyncio
@@ -10,8 +10,8 @@ import psycopg
 import psycopg_pool
 import pytest
 
-from cybercheck import ingest
-from cybercheck.scoring import Watchlist
+from lookalikelog import ingest
+from lookalikelog.scoring import Watchlist
 
 WL = Watchlist({
     "brands": [{"id": "commbank", "name": "Commonwealth Bank", "keywords": ["commbank"],
@@ -114,7 +114,7 @@ def test_database_outage_is_retried_and_the_hit_is_kept(monkeypatch, caplog):
         psycopg_pool.PoolTimeout("couldn't get a connection after 30.00 sec"),
         psycopg.OperationalError("consuming input failed: server closed the connection unexpectedly"),
         psycopg.errors.AdminShutdown("terminating connection due to administrator command")))
-    with caplog.at_level(logging.INFO, logger="cybercheck.ingest"):
+    with caplog.at_level(logging.INFO, logger="lookalikelog.ingest"):
         cache, _ = run(feed_and_drain([cert("commbank-login.top")]))
     assert db.stored == [("commbank-login.top", True)]           # stored once, inside one transaction
     assert db.sleeps == [1, 2, 4]
@@ -142,7 +142,7 @@ def test_retries_give_up_after_the_limit_and_the_name_is_scored_again(monkeypatc
     db = Db(monkeypatch, attempt_s=0.0)
     db.fail = lambda: psycopg_pool.PoolTimeout("timeout") if db.now < 1000.0 + 150 else None
     cache = ingest.SeenCache()
-    with caplog.at_level(logging.WARNING, logger="cybercheck.ingest"):
+    with caplog.at_level(logging.WARNING, logger="lookalikelog.ingest"):
         run(feed_and_drain([cert("commbank-login.top"), cert("commbank-verify.xyz")], cache))
     assert "dropped watch 57 commbank commbank-login.top" in caplog.text
     assert db.stored == [("commbank-verify.xyz", True)]           # the next hit is stored once the database is back
@@ -154,7 +154,7 @@ def test_non_transient_error_drops_the_hit_without_retrying(monkeypatch, caplog)
     db = Db(monkeypatch)
     db.store_error = psycopg.errors.UndefinedColumn('column "watch_until" does not exist')
     cache = ingest.SeenCache()
-    with caplog.at_level(logging.WARNING, logger="cybercheck.ingest"):
+    with caplog.at_level(logging.WARNING, logger="lookalikelog.ingest"):
         run(feed_and_drain([cert("commbank-login.top")], cache))
     assert db.sleeps == [] and db.stored == []
     assert "dropped watch 57 commbank commbank-login.top" in caplog.text
@@ -165,7 +165,7 @@ def test_full_backlog_never_blocks_the_stream_and_logs_what_is_dropped(caplog):
     async def go():
         cache, counters = ingest.SeenCache(), ingest.Counters()
         q: asyncio.Queue = asyncio.Queue(maxsize=1)                # no writer: the database is "down"
-        with caplog.at_level(logging.WARNING, logger="cybercheck.ingest"):
+        with caplog.at_level(logging.WARNING, logger="lookalikelog.ingest"):
             await asyncio.wait_for(ingest.handle(cert("commbank-login.top", "commbank-verify.xyz"), WL, cache,
                                                  counters, q), 1)
         assert q.qsize() == 1 and q.get_nowait()[0].hostname == "commbank-login.top"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the CyberCheck blocklist files to a public git repository.
+# Publish the LookalikeLog blocklist files to a public git repository.
 #
 #   BLOCKLIST_PUBLISH_CONFIRMED=yes BLOCKLIST_GIT_DIR=/path/to/blocklist-repo scripts/publish-blocklist.sh
 #
@@ -17,12 +17,12 @@
 # Settings (environment only; this script never reads .env):
 #   BLOCKLIST_PUBLISH_CONFIRMED  must be exactly "yes"
 #   BLOCKLIST_GIT_DIR            top folder of a local clone of the public blocklist repository
-#   BLOCKLIST_SRC_DIR            where the worker writes the files (default: <CyberCheck>/data/blocklist)
+#   BLOCKLIST_SRC_DIR            where the worker writes the files (default: <LookalikeLog>/data/blocklist)
 set -euo pipefail
 umask 022
 
 FILES=(hosts.txt adguard.txt domains.txt dnsmasq.conf unbound.conf rpz.zone blocklist.json)
-TITLE="CyberCheck Australian phishing blocklist"
+TITLE="LookalikeLog Australian phishing blocklist"
 
 die() { echo "publish-blocklist: $*" >&2; exit 1; }
 
@@ -40,7 +40,7 @@ DEST="${BLOCKLIST_GIT_DIR:-}"
 DEST="$(cd "$DEST" && pwd -P)"
 SRC="$(cd "$SRC" && pwd -P)"
 
-# The target must be its own repository, never CyberCheck itself or anything inside it.
+# The target must be its own repository, never LookalikeLog itself or anything inside it.
 case "$DEST/" in "$ROOT"/*) die "BLOCKLIST_GIT_DIR must be a separate repository outside $ROOT" ;; esac
 case "$ROOT/" in "$DEST"/*) die "BLOCKLIST_GIT_DIR must not contain $ROOT" ;; esac
 top="$(git -C "$DEST" rev-parse --show-toplevel 2>/dev/null)" || die "$DEST is not a git checkout"
@@ -50,7 +50,7 @@ top="$(git -C "$DEST" rev-parse --show-toplevel 2>/dev/null)" || die "$DEST is n
 for f in "${FILES[@]}"; do
   s="$SRC/$f"; d="$DEST/$f"
   [[ -f "$s" && ! -L "$s" && -s "$s" ]] || die "missing or empty $s"
-  grep -qF "$TITLE" "$s" || die "$s does not look like a CyberCheck blocklist file"
+  grep -qF "$TITLE" "$s" || die "$s does not look like a LookalikeLog blocklist file"
   [[ ! -L "$d" ]] || die "$d is a symlink, refusing"
   [[ ! -e "$d" || -f "$d" ]] || die "$d exists and is not a regular file"
   ! grep -qiF "not yet decided" "$s" \
@@ -60,7 +60,7 @@ done
 cd "$DEST"
 gitdir="$(git rev-parse --absolute-git-dir)"
 if command -v flock >/dev/null; then
-  exec 9>"$gitdir/cybercheck-publish.lock"
+  exec 9>"$gitdir/lookalikelog-publish.lock"
   flock -n 9 || die "another publish is running"
 fi
 

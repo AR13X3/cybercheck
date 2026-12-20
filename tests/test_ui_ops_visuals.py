@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from cybercheck.web import common, pages_ai, pages_takedown
+from lookalikelog.web import common, pages_ai, pages_takedown
 from test_ui_ops import AI_STATUS, XSS, _AIConn, _ai_client, _call, _quiet_status_line  # noqa: F401
 
 STATIC = Path(common.__file__).parent / "static"

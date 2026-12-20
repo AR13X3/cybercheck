@@ -4,7 +4,7 @@ Read-only for the pipeline: no verdict, score or page is changed. Each call goes
 so the daily/monthly caps apply and every call is logged in ai_calls with purpose 'model_eval'.
 
     docker compose run --rm --no-deps worker python scripts/compare-models.py claude-sonnet-5-5 claude-haiku-5-5
-    (or: docker exec cybercheck-worker-1 python /app/scripts/compare-models.py ...)
+    (or: docker exec lookalikelog-worker-1 python /app/scripts/compare-models.py ...)
 
 Options via env: COMPARE_LIMIT (default 30 pages), COMPARE_OUT (JSON results path, default data/model-eval.json).
 """
@@ -16,10 +16,10 @@ import os
 import sys
 import time
 
-from cybercheck import db
-from cybercheck.ai import api, client, prompts
-from cybercheck.ai.images import prepare_image
-from cybercheck.jobs.judge import DOMAIN_SQL, load_screenshot
+from lookalikelog import db
+from lookalikelog.ai import api, client, prompts
+from lookalikelog.ai.images import prepare_image
+from lookalikelog.jobs.judge import DOMAIN_SQL, load_screenshot
 
 BASE_SQL = """
 SELECT DISTINCT ON (a.page_id) a.page_id, a.domain_id, a.model, a.result, a.cost_usd, a.duration_ms

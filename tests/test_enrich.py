@@ -15,8 +15,8 @@ import dns.resolver
 import httpx
 import pytest
 
-from cybercheck import db, enrich
-from cybercheck.enrich import (DnsResult, EnrichConfig, RdapClient, backoff_point, build_update_sql, decide,
+from lookalikelog import db, enrich
+from lookalikelog.enrich import (DnsResult, EnrichConfig, RdapClient, backoff_point, build_update_sql, decide,
                                evaluate_takedown, next_check, rdap_due)
 
 UTC = timezone.utc
@@ -741,15 +741,15 @@ def test_sql_is_parameterised():
 
 
 def test_job_registered():
-    from cybercheck.jobs.enrich import JOB
-    from cybercheck.worker import Job
+    from lookalikelog.jobs.enrich import JOB
+    from lookalikelog.worker import Job
     assert isinstance(JOB, Job) and JOB.name == "enrich" and JOB.interval == 30
 
 
 # ---------------------------------------------------------------- dashboard page
 
 def test_fmt_hours():
-    from cybercheck.web.pages_takedown import fmt_hours
+    from lookalikelog.web.pages_takedown import fmt_hours
     assert fmt_hours(None) == "-" and fmt_hours(0.5) == "30 min" and fmt_hours(12.25) == "12.2 h"
     assert fmt_hours(72) == "3.0 d" and fmt_hours(-1) == "-"
 
@@ -757,8 +757,8 @@ def test_fmt_hours():
 def test_takedown_page(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from cybercheck.web import app as app_mod
-    from cybercheck.web import pages_takedown as pt
+    from lookalikelog.web import app as app_mod
+    from lookalikelog.web import pages_takedown as pt
 
     seen_sql = []
     agg = {"total": 3, "down": 2, "up": 1, "live_now": 1, "reported": 2, "med_first": 20.0, "p90_first": 70.0,
@@ -793,7 +793,7 @@ def test_takedown_page(monkeypatch):
     r = client.get("/takedown")
     assert r.status_code == 200
     body = r.text
-    assert "Takedowns" in body and "only cover domains CyberCheck flagged" in body
+    assert "Takedowns" in body and "only cover domains LookalikeLog flagged" in body
     assert "<script>alert(1)</script>" not in body and "&lt;script&gt;" in body
     assert "commbank-login.top" in body and "anz-verify.top" in body and "registry hold" in body
     assert "2.9 d" in body and "30.0 h" in body and "12.0 h" in body and "IANA 1479" in body

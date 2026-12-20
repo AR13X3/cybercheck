@@ -1,4 +1,4 @@
-# certstream-server-go v1.10.1 config for CyberCheck.
+# certstream-server-go v1.10.1 config for LookalikeLog.
 # Runs with host networking and listens on 127.0.0.1 only.
 webserver:
   listen_addr: "127.0.0.1"
@@ -24,7 +24,7 @@ prometheus:
   whitelist:
     - "127.0.0.1/8"
 
-# No Kafka/NSQ: CyberCheck reads the websocket directly.
+# No Kafka/NSQ: LookalikeLog reads the websocket directly.
 stream_processing: []
 
 general:

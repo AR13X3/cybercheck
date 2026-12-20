@@ -1,4 +1,4 @@
-# CyberCheck: one host, Docker Compose.
+# LookalikeLog: one host, Docker Compose.
 #   docker compose up -d                      core: CT stream, ingest, worker, dashboard
 #   docker compose --env-file .env --env-file vpn.env --profile fetch up -d
 #                                             + sandboxed page fetcher behind the VPN (docs/FETCHER.md)
@@ -18,7 +18,7 @@ x-logging: &logging
 
 x-app: &app
   build: .
-  image: cybercheck-app:local
+  image: lookalikelog-app:local
   env_file: .env
   network_mode: host
   restart: unless-stopped

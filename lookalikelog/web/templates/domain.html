@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_row.html" import asks_list, ai_block, signal_items, missing_note, page_seen, score_tile, score_block, why_block, blocklist_block, hostnames_block, hosts_count, shots_block, names_block, lifecycle %}
+{% block title %}LookalikeLog · {{ d.registered_domain }}{% endblock %}
+{% block body_class %}page-domain{{ ' is-decided' if d.status != 'open' }}{% endblock %}
+{% block page_id %}domain{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('triage.css') }}">{% endblock %}
+{% block body %}
+{%- set sub = ("Brand " ~ d.brand_id ~ ". " if d.brand_id else "") ~ "First seen " ~ (d.first_seen | ago) ~ " via " ~ d.source ~ ", " ~ d.sightings ~ (" sighting." if d.sightings == 1 else " sightings.") -%}
+{% call ui.page_head(d.registered_domain, sub=sub, back="/review", back_label="the review queue", icon="globe") %}
+  {%- if nav_q.prev or nav_q.next %}
+  <nav class="qnav" aria-label="Review queue">
+    {%- if nav_q.prev %}
+    <a class="btn btn--sm qnav-prev" href="/domain/{{ nav_q.prev }}" data-shortcut="[" data-shortcut-label="Previous domain in the queue" aria-keyshortcuts="[">{{ ui.icon("chevron-left") }}Previous<kbd class="btn-kbd" aria-hidden="true">[</kbd></a>
+    {%- endif %}
+    {%- if nav_q.pos %}<span class="qnav-pos">In queue ({{ nav_q.pos }} of {{ nav_q.total }})</span>{% endif %}
+    {%- if nav_q.next %}
+    <a class="btn btn--sm qnav-next" href="/domain/{{ nav_q.next }}" data-shortcut="]" data-shortcut-label="Next domain in the queue" aria-keyshortcuts="]">{{ 'Next' if nav_q.pos else 'Next in queue' }}{{ ui.icon("chevron-right") }}<kbd class="btn-kbd" aria-hidden="true">]</kbd></a>
+    {%- endif %}
+  </nav>
+  {%- endif %}
+{% endcall %}
+
+{#- ---- verdict: the score, the decision (or what the evidence says while it waits for one), the exact spelling, the
+     signals and the domain's way through the pipeline --------------------------------------------------------- -#}
+{%- if d.status == 'confirmed' -%}{% set line = 'Confirmed phishing' %}
+{%- elif d.status in ('false_positive', 'benign') -%}{% set line = 'Marked false positive' if d.status == 'false_positive' else 'Marked benign or parked' %}
+{%- elif d.final_score is not none and d.final_score >= 90 -%}{% set line = 'Strong evidence of phishing. Waiting for your decision.' %}
+{%- else -%}{% set line = 'Waiting for your decision.' %}{%- endif %}
+<section class="panel verdict" aria-labelledby="verdict-h">
+  {{ score_tile(d) }}
+  <div class="verdict-main">
+    <h2 class="verdict-line" id="verdict-h">{{ line }}</h2>
+    {%- set by = d.status != 'open' and (d.status_by or d.status_changed_at) %}
+    {%- if by or d.takedown_at %}
+    <p class="verdict-sub">{% if by %}By {{ d.status_by or 'unknown' }}{% if d.status_changed_at %}, {{ ui.ago(d.status_changed_at) }}{% endif %}. {% endif %}{% if d.takedown_at %}Taken down {{ ui.ago(d.takedown_at) }}.{% endif %}</p>
+    {%- endif %}
+  </div>
+  <ul class="ev-signals" aria-label="Signals">
+    {{ signal_items(d) }}
+    {%- if d.blocklisted %}<li>{{ ui.pill("blocklisted", "amber", "■") }}</li>{% endif %}
+  </ul>
+  {{ names_block(d) }}
+  {{ lifecycle(d, ev) }}
+</section>
+
+{#- ---- decision bar: sticky under the top edge on wide screens, fixed to the bottom on phones ------------- -#}
+<form method="post" action="/domain/{{ d.id }}/status" class="decision decision-bar" aria-label="Decision">
+  {# Pressing Enter in the note field uses the form's first submit button: this disabled one, so Enter never
+     submits a decision by accident (in particular not "Confirm phishing"). #}
+  <button type="submit" disabled hidden aria-hidden="true" tabindex="-1"></button>
+  <div class="decision-note">
+    <label for="f-note">Note</label>
+    <input class="input" type="text" id="f-note" name="note" maxlength="2000" autocomplete="off" placeholder="Optional, saved with your decision" data-shortcut="n" data-shortcut-label="Write a note">
+    <kbd class="decision-key" aria-hidden="true">n</kbd>
+  </div>
+  <div class="decision-buttons">
+    {%- if d.status != 'open' %}
+    <button type="submit" class="btn" name="status" value="open" data-shortcut="u" aria-keyshortcuts="u">Reopen<kbd class="btn-kbd" aria-hidden="true">u</kbd></button>
+    {%- endif %}
+    <button type="submit" class="btn" name="status" value="false_positive"{{ ' disabled' if d.status == 'false_positive' }} data-shortcut="f" aria-keyshortcuts="f">False positive<kbd class="btn-kbd" aria-hidden="true">f</kbd></button>
+    <button type="submit" class="btn" name="status" value="benign"{{ ' disabled' if d.status == 'benign' }} data-shortcut="b" aria-keyshortcuts="b">Benign / parked<kbd class="btn-kbd" aria-hidden="true">b</kbd></button>
+    <button type="submit" class="btn btn--primary btn--danger btn--confirm" name="status" value="confirmed"{{ ' disabled' if d.status == 'confirmed' or ev.official }}
+      {%- if ev.official %} aria-describedby="official-note"{% else %} {{ ui.confirm_attrs("Confirm " ~ d.registered_domain ~ " as phishing?", ok="Confirm phishing", tone="danger",
+         detail="This creates report drafts: within a minute the worker queues the automated Netcraft report and drafts the abuse emails on the Reports page. The blocklist is rebuilt" ~ ((" with the whole domain" if bl_scope.wildcard else " with only the hostnames seen") if bl_scope else "") ~ ".") }} data-confirm-title="Confirm phishing"{% endif %}
+      data-shortcut="c" aria-keyshortcuts="c">Confirm phishing<kbd class="btn-kbd" aria-hidden="true">c</kbd></button>
+  </div>
+  {%- if ev.official %}
+  <p class="hint decision-official" id="official-note">{{ ui.icon('alert') }} {{ d.registered_domain }} is an official brand domain or on the allowlist, so it cannot be confirmed as phishing. If a page on it was compromised, tell the brand directly.</p>
+  {%- endif %}
+</form>
+<details class="decision-help">
+  <summary>Which decision fits?{{ ui.icon("chevron-down", "decision-help-ico") }}</summary>
+  <dl>
+    <dt>Confirm phishing</dt><dd>The page impersonates the brand to take logins, codes, card or identity details. Reports are drafted and the domain is blocklisted.</dd>
+    <dt>False positive</dt><dd>The name matched a brand, but the site has nothing to do with it (a real business, a different meaning of the word).</dd>
+    <dt>Benign / parked</dt><dd>A parked, empty or for-sale page that is not phishing today. It stays watched and comes back if it changes.</dd>
+    <dt>Reopen</dt><dd>Puts a decided domain back in the review queue.</dd>
+  </dl>
+</details>
+
+{#- ---- what is still missing, in one line; then two columns. Left the evidence: the screenshot, why it was flagged,
+     the score. Right what is known about it: the AI verdict, what the page asks for, the blocklist, the facts. The
+     hostnames go where there is room: under the facts beside a screenshot, else under the score. ------------- -#}
+{%- set seen = page_seen(ev) -%}
+{% set hosts %}{% call ui.panel("Hostnames seen", id="p-hosts", sub=hosts_count(d)) %}{{ hostnames_block(d) }}{% endcall %}{% endset %}
+{{ missing_note(ev) }}
+<div class="ev-grid">
+  <div class="ev-main">
+    {% if ev.shot %}{% call ui.panel("Latest screenshot", id="p-shot", sub=(ev.pages | length) ~ " snapshot" ~ ('' if ev.pages | length == 1 else 's')) %}{{ shots_block(ev) }}{% endcall %}{% endif %}
+    {% call ui.panel("Why it was flagged", id="p-why", sub="domain-name score " ~ d.score) %}{{ why_block(d) }}{% endcall %}
+    {% if d.ai_triage %}
+    {% call ui.panel("AI name triage", id="p-triage") %}
+      <p>{{ d.ai_triage.assessment }}{% if d.ai_triage.likely_target %}, likely target: {{ d.ai_triage.likely_target }}{% endif %}</p>
+      {% if d.ai_triage.reason %}<p class="muted">{{ d.ai_triage.reason }}</p>{% endif %}
+    {% endcall %}
+    {% endif %}
+    {% if d.final_score is not none %}{% call ui.panel("Combined score", id="p-score", sub="domain, page and AI") %}{{ score_block(d) }}{% endcall %}{% endif %}
+    {% if not ev.shot %}{{ hosts }}{% endif %}
+  </div>
+  <div class="ev-side">
+    {% if d.ai_verdict %}{% call ui.panel("AI verdict", id="p-ai") %}{{ ai_block(d, ev.ai) }}{% endcall %}{% endif %}
+    {% if seen %}{% call ui.panel("What the page asks for", id="p-asks") %}{{ asks_list(ev.asks) }}{% endcall %}{% endif %}
+    {% call ui.panel("Blocklist", id="p-bl") %}
+      {{ blocklist_block(d, bl_scope) }}
+      {%- if d.blocklisted %}
+      <form method="post" action="/blocklist/{{ d.id }}/exclude" class="bl-form">
+        {{ ui.field("Why remove it (optional)", "note", id="bl-note", maxlength=500, placeholder="for example: the brand's own campaign site") }}
+        {{ ui.button("Remove and exclude", kind="", confirm="Remove " ~ d.registered_domain ~ " from the blocklist and keep it out?", confirm_ok="Remove and exclude") }}
+      </form>
+      {%- elif d.blocklist_excluded %}
+      <form method="post" action="/blocklist/{{ d.id }}/include" class="bl-form">{{ ui.button("Lift exclusion") }}</form>
+      {%- endif %}
+    {% endcall %}
+    {#- what is known, then one line naming what is not: a column of dashes hides the few facts there are. The brand,
+        the decision and when it was reported are at the top of the page. -#}
+    {% call ui.panel("Details", id="p-details", class_="dom-details") %}
+    {%- set unknown = [] %}
+    {%- for name, v in [("certificate", d.issuer or d.ct_log), ("hosting", d.asn), ("registrar", d.registrar or d.registered_at),
+                        ("registrar abuse contact", d.registrar_abuse_email), ("hosting abuse contact", d.hosting_abuse_email),
+                        ("RDAP status", d.rdap_status)] %}
+    {%- if not v %}{% set _ = unknown.append(name) %}{% endif %}
+    {%- endfor %}
+    {% call ui.kv() %}
+      {% if d.notes %}{% call ui.kv_item("Notes") %}<span class="notes">{{ d.notes }}</span>{% endcall %}{% endif %}
+      {% call ui.kv_item("First seen") %}{{ d.first_seen | utc }} via {{ d.source }}{% endcall %}
+      {% if d.issuer or d.ct_log %}{% call ui.kv_item("Certificate") %}{{ d.issuer or 'issuer unknown' }}, log {{ d.ct_log or 'unknown' }}{% endcall %}{% endif %}
+      {% call ui.kv_item("DNS") %}{{ d.dns_state }} {{ d.ips | join(', ') }}{% endcall %}
+      {% if d.asn %}{% call ui.kv_item("Hosting") %}AS{{ d.asn }} {{ d.as_name or '' }} {{ d.ip_country or '' }}{% endcall %}{% endif %}
+      {% if d.registrar or d.registered_at %}{% call ui.kv_item("Registrar") %}{{ d.registrar or 'unknown' }}{% if d.registered_at %}, registered <span class="nowrap">{{ d.registered_at | utc('%Y-%m-%d') }}</span>{% endif %}{% endcall %}{% endif %}
+      {% if d.registrar_abuse_email %}{% call ui.kv_item("Registrar abuse") %}{{ d.registrar_abuse_email }}{% endcall %}{% endif %}
+      {% if d.hosting_abuse_email %}{% call ui.kv_item("Hosting abuse") %}{{ d.hosting_abuse_email }}{% endcall %}{% endif %}
+      {% if d.rdap_status %}{% call ui.kv_item("RDAP status") %}{{ d.rdap_status | join(', ') }}{% endcall %}{% endif %}
+      {% if d.takedown_at %}{% call ui.kv_item("Taken down") %}{{ d.takedown_at | utc }} ({{ d.takedown_signal }}){% endcall %}
+      {% elif d.enrich_state and d.enrich_state.pending %}{% call ui.kv_item("Taken down") %}possible takedown, confirming on next check{% endcall %}{% endif %}
+      {% call ui.kv_item("Next check") %}{% if d.next_check_at %}{{ d.next_check_at | utc }}{% else %}none planned{% endif %}{% if d.watch_until %}, watched until <span class="nowrap">{{ d.watch_until | utc('%Y-%m-%d') }}</span>{% endif %}{% endcall %}
+      {% if unknown %}{% call ui.kv_item("Not known yet") %}<span class="muted">{{ unknown | join(', ') }}</span>{% endcall %}{% endif %}
+    {% endcall %}
+    {% endcall %}
+    {% if ev.shot %}{{ hosts }}{% endif %}
+  </div>
+</div>
+
+{#- ---- history and raw data: one tab at a time with JS (the timeline first); without JS every section shows
+     and the tabs are jump links. ------------------------------------------------------------------------------- -#}
+{%- set tabs = [("#p-timeline", "Timeline", events | length)] -%}
+{%- if pages %}{% set _ = tabs.append(("#p-pages", "Page snapshots", pages | length)) %}{% endif -%}
+{%- if ai %}{% set _ = tabs.append(("#p-aicalls", "AI checks", ai | length)) %}{% endif -%}
+{%- if reports %}{% set _ = tabs.append(("#p-reports", "Reports", reports | length)) %}{% endif -%}
+{%- if checks %}{% set _ = tabs.append(("#p-checks", "Checks", checks | length)) %}{% endif %}
+<section class="dom-history" aria-labelledby="hist-h">
+  <h2 id="hist-h">History and raw data</h2>
+  {{ ui.tabs(tabs, active="#p-timeline", label="History and raw data", class_="dom-tabs") }}
+
+{% if pages %}
+{% call ui.panel("Page snapshots", id="p-pages", sub="newest first") %}
+<div class="snapshots">
+{% for p in pages %}
+  <article class="snapshot">
+    <div class="snapshot-shot">
+      {%- if p.screenshot_path %}{{ ui.shot(p.id, "Screenshot of " ~ (p.final_url or p.url), caption=((p.user_agent_profile or 'desktop') | capitalize) ~ ", " ~ (p.fetched_at | utc), profile=p.user_agent_profile) }}
+      {%- else %}<p class="muted ev-none">No screenshot{% if p.error %}: {{ p.error }}{% endif %}</p>{% endif %}
+    </div>
+    {% call ui.kv() %}
+      {% call ui.kv_item("Fetched") %}{{ ui.ago(p.fetched_at) }}, {{ p.user_agent_profile or '' }}, via {{ p.egress_ip or '?' }}{% endcall %}
+      {% call ui.kv_item("URL") %}{{ ui.url_text(p.url) }}{% if p.final_url and p.final_url != p.url %}<span class="redirect"><span class="muted">redirected to</span> {{ ui.url_text(p.final_url) }}</span>{% endif %}{% endcall %}
+      {% call ui.kv_item("HTTP") %}{{ p.http_status or '-' }}, {{ p.title or '' }}{% endcall %}
+      {% call ui.kv_item("Asks for") %}{% if p.has_password_field %}password {% endif %}{% if p.has_otp_field %}one-time code {% endif %}{% if p.has_card_field %}card details{% endif %}{% if not (p.has_password_field or p.has_otp_field or p.has_card_field) %}<span class="muted">-</span>{% endif %}{% endcall %}
+      {% call ui.kv_item("Forms post to") %}{% for a in p.form_actions %}{{ ui.url_text(a) }} {% else %}-{% endfor %}{% endcall %}
+      {% call ui.kv_item("Brand mentions") %}{{ p.brand_mentions | join(', ') or '-' }}{% endcall %}
+      {% if p.ai_result and p.ai_result.verdict %}{% call ui.kv_item("AI") %}{{ ui.verdict_pill(p.ai_result.verdict, p.ai_result.confidence) }}{% endcall %}{% endif %}
+      {% call ui.kv_item("Kept") %}{% if p.is_evidence %}evidence (kept){% else %}until {{ p.retain_until | utc('%Y-%m-%d') if p.retain_until else '-' }}{% endif %}{% endcall %}
+    {% endcall %}
+  </article>
+{% endfor %}
+</div>
+{% endcall %}
+{% endif %}
+
+{% if ai %}
+{% call ui.panel("AI checks", id="p-aicalls", flush=True) %}
+{% call ui.table(["When", "Purpose", "Model", "Result", ("Cost", "num")], label="AI checks") %}
+  {% for a in ai %}<tr><td class="muted nowrap">{{ ui.ago(a.at) }}</td><td>{{ a.purpose }}</td><td>{{ a.model }}</td>
+  <td>{% if a.error %}<span class="muted">{{ a.error }}</span>{% else %}{{ a.result.verdict if a.result and a.result.verdict else '' }} {{ a.result.explanation if a.result and a.result.explanation else '' }}{% endif %}</td>
+  <td class="num">${{ '%.4f' % a.cost_usd }}</td></tr>{% endfor %}
+{% endcall %}
+{% endcall %}
+{% endif %}
+
+{% if reports %}
+{% call ui.panel("Reports", id="p-reports", flush=True, more_href="/reports", more_label="Open reports") %}
+{% call ui.table(["Channel", "Status", "Created", "Sent", "Detail"], label="Reports") %}
+  {% for r in reports %}<tr><td>{{ r.channel }}{% if r.auto %} <span class="muted">(auto)</span>{% endif %}</td><td>{{ r.status }}</td><td class="muted nowrap">{{ ui.ago(r.created_at) }}</td><td class="muted nowrap">{{ ui.ago(r.sent_at) }}</td><td class="muted">{{ r.error or r.external_id or '' }}</td></tr>{% endfor %}
+{% endcall %}
+{% endcall %}
+{% endif %}
+
+{#- the timeline as a vertical log: ink dots, orange for the events that call for action, hollow for the quiet ones -#}
+{% set TL_TONE = {"first_seen": "ink", "went_live": "red", "ai_verdict": "ink", "status": "ink", "reported": "ink", "taken_down": "ink",
+                  "blocklisted": "ink", "reappeared": "red", "dns_resolves": "ink"} %}
+{% call ui.panel("Timeline", id="p-timeline", sub="oldest first") %}
+<ol class="timeline">
+  {% for e in events %}
+  {%- set tone = TL_TONE.get(e.kind, "quiet") %}
+  <li class="tl tl--{{ tone }}">
+    <span class="tl-dot" aria-hidden="true"></span>
+    <time class="tl-time" datetime="{{ e.at | iso }}" data-abs>{{ e.at | utc('%Y-%m-%d %H:%M') }}</time>
+    <span class="tl-kind">{{ e.kind }}</span>
+    {%- if e.detail %}
+    <span class="tl-detail">{% for k, v in e.detail.items() if v not in (none, '', [], {}) %}<span class="tl-kv"><span class="tl-k">{{ k }}</span>=<span class="tl-v">{{ v if v is string else v | tojson }}</span></span>{% endfor %}</span>
+    {%- endif %}
+  </li>
+  {% else %}
+  <li class="tl tl--quiet"><span class="tl-dot" aria-hidden="true"></span><span class="muted">No events yet.</span></li>
+  {% endfor %}
+</ol>
+{% endcall %}
+
+{% if checks %}
+{% call ui.panel("Recent checks", id="p-checks", flush=True) %}
+{% call ui.table(["When", "Check", "Result", "Detail"], label="Recent checks") %}
+  {% for c in checks %}<tr><td class="muted nowrap">{{ c.at | utc('%Y-%m-%d %H:%M') }}</td><td>{{ c.kind }}</td><td>{% if c.ok %}{{ ui.pill("ok", "green", "●") }}{% elif c.ok is not none %}{{ ui.pill("fail", "amber", "▲") }}{% endif %}</td><td class="muted check-detail">{{ c.result | tojson | truncate(300) }}</td></tr>{% endfor %}
+{% endcall %}
+{% endcall %}
+{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ asset('triage.js') }}" defer></script>{% endblock %}

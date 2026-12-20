@@ -1,6 +1,6 @@
-# Self-hosting CyberCheck
+# Self-hosting LookalikeLog
 
-This guide is for running CyberCheck long term on a Linux machine of your own: a home server, a small
+This guide is for running LookalikeLog long term on a Linux machine of your own: a home server, a small
 office box or a VPS. The [README quick start](../README.md#quick-start) gets it running; this page covers
 the choices around it.
 
@@ -13,7 +13,7 @@ the choices around it.
   plus about 1.8 GB for the optional fetcher and VPN. Every container has a `mem_limit`.
 - Disk: a few GB for the database and screenshots. The fetcher stops writing files when free space drops
   below `FETCH_MIN_FREE_GB` (default 10). CZDS, if you use it, needs several GB while a zone is processed.
-- Outbound internet. CyberCheck needs **no inbound ports**: every container port is published on
+- Outbound internet. LookalikeLog needs **no inbound ports**: every container port is published on
   `127.0.0.1` only. Do not change that to `0.0.0.0`.
 - For the fetcher: a VPN with an Australian exit, and `sudo` once to install host firewall rules.
 
@@ -28,18 +28,18 @@ the choices around it.
 
 ## Postgres
 
-CyberCheck needs PostgreSQL 17 and its own database and login. It uses no extensions. The schema is created
-and upgraded by the ingest service when it starts (`python -m cybercheck migrate` does the same by hand);
+LookalikeLog needs PostgreSQL 17 and its own database and login. It uses no extensions. The schema is created
+and upgraded by the ingest service when it starts (`python -m lookalikelog migrate` does the same by hand);
 migrations are additive only.
 
 **Option A: a container on the same host** (what the README does). Bind it to `127.0.0.1` and keep its
 data in a named volume:
 
 ```bash
-docker run -d --name cybercheck-db --restart unless-stopped \
+docker run -d --name lookalikelog-db --restart unless-stopped \
   -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_USER=cybercheck -e POSTGRES_DB=cybercheck -e POSTGRES_PASSWORD="<random password>" \
-  -v cybercheck-db:/var/lib/postgresql/data \
+  -e POSTGRES_USER=lookalikelog -e POSTGRES_DB=lookalikelog -e POSTGRES_PASSWORD="<random password>" \
+  -v lookalikelog-db:/var/lib/postgresql/data \
   --memory 512m --log-opt max-size=10m --log-opt max-file=3 \
   postgres:17
 ```
@@ -47,15 +47,15 @@ docker run -d --name cybercheck-db --restart unless-stopped \
 Pin an exact minor version (`postgres:17.x`) if you want upgrades to be deliberate.
 
 **Option B: an existing Postgres server.** Create a separate login and database, and do not give
-CyberCheck an admin login:
+LookalikeLog an admin login:
 
 ```sql
-CREATE ROLE cybercheck LOGIN PASSWORD '<random password>';
-CREATE DATABASE cybercheck OWNER cybercheck;
-REVOKE ALL ON DATABASE cybercheck FROM PUBLIC;
+CREATE ROLE lookalikelog LOGIN PASSWORD '<random password>';
+CREATE DATABASE lookalikelog OWNER lookalikelog;
+REVOKE ALL ON DATABASE lookalikelog FROM PUBLIC;
 ```
 
-Then set `DATABASE_URL=postgresql://cybercheck:<password>@<host>:5432/cybercheck` in `.env`. Because the
+Then set `DATABASE_URL=postgresql://lookalikelog:<password>@<host>:5432/lookalikelog` in `.env`. Because the
 core services use host networking, `<host>` is resolved from the host itself: `127.0.0.1` for a server on
 the same machine.
 
@@ -82,7 +82,7 @@ docker compose --env-file .env --env-file vpn.env --profile fetch up -d --build 
 To build the image from committed files only (so files you are still editing never reach it):
 
 ```bash
-git archive HEAD | docker build -q -t cybercheck-app:local - && \
+git archive HEAD | docker build -q -t lookalikelog-app:local - && \
   docker compose up -d --no-build --force-recreate ingest worker web
 ```
 
@@ -111,7 +111,7 @@ forwards the tunnel to the internet only: traffic from the tunnel to private, CG
 metadata) and loopback addresses, and new connections to the VPS itself, are dropped. SSH (key only) and
 UDP 51820 are the only inbound ports. Allow UDP 51820 in your cloud provider's firewall as well.
 
-Run it from the CyberCheck host, never by pasting it into the VPS. It prints the `WIREGUARD_*` lines for
+Run it from the LookalikeLog host, never by pasting it into the VPS. It prints the `WIREGUARD_*` lines for
 `vpn.env`, including a private key, so send its output straight into the file instead of to the screen:
 
 ```bash
@@ -184,7 +184,7 @@ sudo loginctl enable-linger "$USER"     # run the timer while you are logged out
 ```
 
 The user needs to be in the `docker` group. The test pauses fetching for a minute or two, so the timer
-runs at night in eastern Australia; change `OnCalendar=` in `deploy/systemd/cybercheck-verify-sandbox.timer`
+runs at night in eastern Australia; change `OnCalendar=` in `deploy/systemd/lookalikelog-verify-sandbox.timer`
 to a quiet hour for you before installing.
 
 ## Monitoring

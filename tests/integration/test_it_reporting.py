@@ -1,12 +1,12 @@
 """Integration tests for the reporting group against a real Postgres (tests/integration/conftest.py):
-the report job (cybercheck/jobs/report.py, cybercheck/reporting/) and the blocklist job
-(cybercheck/jobs/blocklist.py, cybercheck/blocklist.py).
+the report job (lookalikelog/jobs/report.py, lookalikelog/reporting/) and the blocklist job
+(lookalikelog/jobs/blocklist.py, lookalikelog/blocklist.py).
 
 The database is real. Every network boundary is stubbed: Netcraft is an httpx.MockTransport behind
 netcraft.new_client(), SMTP is a fake smtplib class, the AI goes through the real anthropic SDK with an
 httpx2.MockTransport (realistic messages with usage numbers), and the fetcher is a fake FetchClient fed to
 the fetch job's own process_domain(), so pages and screenshots are stored the way the pipeline stores them.
-Domains are created with cybercheck.store.store_hit from real watchlist scores. Sockets to anything other
+Domains are created with lookalikelog.store.store_hit from real watchlist scores. Sockets to anything other
 than the disposable Postgres are refused.
 """
 from __future__ import annotations
@@ -30,23 +30,23 @@ from PIL import Image
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from cybercheck import blocklist, config, db, scoring
-from cybercheck.ai import budget as ai_budget
-from cybercheck.ai import client as ai_client
-from cybercheck.jobs import blocklist as blocklist_job
-from cybercheck.jobs import fetch as fetch_job
-from cybercheck.jobs import report as report_job
-from cybercheck.reporting import engine, evidence, netcraft
-from cybercheck.reporting.conf import load_config
-from cybercheck.store import store_hit
-from cybercheck.worker import JobContext
+from lookalikelog import blocklist, config, db, scoring
+from lookalikelog.ai import budget as ai_budget
+from lookalikelog.ai import client as ai_client
+from lookalikelog.jobs import blocklist as blocklist_job
+from lookalikelog.jobs import fetch as fetch_job
+from lookalikelog.jobs import report as report_job
+from lookalikelog.reporting import engine, evidence, netcraft
+from lookalikelog.reporting.conf import load_config
+from lookalikelog.store import store_hit
+from lookalikelog.worker import JobContext
 
 UTC = timezone.utc
 EGRESS_IP = "198.51.100.7"
-REPORTER = "reports@cybercheck-test.example"
+REPORTER = "reports@lookalikelog-test.example"
 REVIEWER = "alice@tailnet"
 
-# Reviewer approval / mark-sent, as the /reports page does it (cybercheck/web/pages_reports.py).
+# Reviewer approval / mark-sent, as the /reports page does it (lookalikelog/web/pages_reports.py).
 APPROVE_SQL = """
 UPDATE reports SET status = 'approved', attempts = 0, next_attempt_at = now(), error = NULL,
        reviewed_by = %s, reviewed_at = now(), updated_at = now(), payload = payload || %s
@@ -105,7 +105,7 @@ def pg(it_db, monkeypatch, tmp_path):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("REPORTING_MODE", "review")
     monkeypatch.setenv("REPORTER_EMAIL", REPORTER)
-    monkeypatch.setenv("REPORTER_NAME", "CyberCheck IT")
+    monkeypatch.setenv("REPORTER_NAME", "LookalikeLog IT")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")          # AI unavailable unless a test installs the fake
     monkeypatch.setenv("FETCH_MIN_FREE_GB", "0")
     config.settings.cache_clear()
@@ -230,7 +230,7 @@ def page_result(url, profile, *, creds=True, title="NetBank - Log on", status=20
 
 
 class FakeFetcher:
-    """Stands in for cybercheck.fetch_client.FetchClient (the fetcher API inside the VPN)."""
+    """Stands in for lookalikelog.fetch_client.FetchClient (the fetcher API inside the VPN)."""
 
     def __init__(self, **kw):
         self.kw = kw
@@ -1017,7 +1017,7 @@ def test_ai_drafts_replace_templates(pg, nc, claude, monkeypatch):
         p = r["payload"]
         assert p["ai_body"].startswith("The website commbank-login-secure.top appears to impersonate")
         assert p["ai_body"] in p["body"] and p["body"] != p["template_body"]
-        assert "CyberCheck IT" in p["body"]                              # own signature appended
+        assert "LookalikeLog IT" in p["body"]                              # own signature appended
     calls = q(pg, "SELECT * FROM ai_calls ORDER BY id")
     assert len(calls) == 2 and all(c["purpose"] == "report_draft" and c["status"] == "ok" for c in calls)
     assert all(c["domain_id"] == did and c["input_tokens"] == 1840 and c["output_tokens"] == 310 for c in calls)
@@ -1097,7 +1097,7 @@ def test_smtp_failures(pg, nc, smtp, monkeypatch):
 
 
 def test_email_to_flagged_contact_skipped_and_smtp_off_held(pg, nc, monkeypatch):
-    # the registrar abuse address is on another domain CyberCheck tracks as suspicious
+    # the registrar abuse address is on another domain LookalikeLog tracks as suspicious
     did = phish(["commbank-login-secure.top"])
     phish(["auspost-parcel-redelivery.xyz"], confirm=False)          # open: tracked as suspicious
     run_report()
@@ -1282,7 +1282,7 @@ def test_blocklist_empty_first_build(pg):
 
 
 def test_blocklist_scope_wildcard_vs_hostnames(pg, monkeypatch):
-    setenv(monkeypatch, BLOCKLIST_HOMEPAGE="https://cybercheck.example/blocklist", BLOCKLIST_DAYS="90")
+    setenv(monkeypatch, BLOCKLIST_HOMEPAGE="https://lookalikelog.example/blocklist", BLOCKLIST_DAYS="90")
     whole = phish(["commbank-login-secure.top", "www.commbank-login-secure.top", "netbank.commbank-login-secure.top"])
     auto = phish(["auspost-parcel-redelivery.xyz"], confirm=False, final=95)
     platform = phish(["commbank-login.weebly.com"])
@@ -1311,7 +1311,7 @@ def test_blocklist_scope_wildcard_vs_hostnames(pg, monkeypatch):
     assert "address=/commbank-login.weebly.com/0.0.0.0" in body_lines("dnsmasq.conf")
     assert '  local-zone: "commbank-login-secure.top." always_nxdomain' in read("unbound.conf")
     rpz = read("rpz.zone")
-    assert "*.commbank-login-secure.top CNAME ." in rpz and "Homepage: https://cybercheck.example/blocklist" in rpz
+    assert "*.commbank-login-secure.top CNAME ." in rpz and "Homepage: https://lookalikelog.example/blocklist" in rpz
     serial = out["serial"]
     assert f"( {serial} 3600" in rpz
     meta = json.loads(read("blocklist.json"))

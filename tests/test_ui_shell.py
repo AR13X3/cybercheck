@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from cybercheck import db
-from cybercheck.web import app as app_mod
-from cybercheck.web import common
+from lookalikelog import db
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import common
 
 LOCAL = "http://127.0.0.1:8430"
 XSS = '<img src=x onerror=alert(1)>"\''

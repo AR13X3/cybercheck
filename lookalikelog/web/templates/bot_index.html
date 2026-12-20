@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "ops_macros.html" as ops %}
+{% block title %}LookalikeLog · Telegram bot{% endblock %}
+{% block page_id %}bot{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('ops.css') }}">{% endblock %}
+{% block scripts %}<script src="{{ asset('ops.js') }}" defer></script>{% endblock %}
+{% block flash %}{% if error %}{{ ui.flash(error, "error") }}{% endif %}{% endblock %}
+
+{#- Chats and their status (the ones waiting for a decision first), and what people forwarded. Until a token is
+    set and the bot has reported in, the setup steps lead the page. -#}
+
+{% macro chat_pill(s) -%}{%- set l = chat_look(s) -%}{{ ui.pill(l[0], l[1], l[2], title="Chat status") }}{%- endmacro %}
+
+{#- One status button. Blocking asks first with JS (a plain POST without it: the chat can be allowed again). -#}
+{% macro status_form(chat_id, value, label, kind="", name="") -%}
+<form method="post" action="/bot/chat/{{ chat_id }}/status" class="inline">
+  <input type="hidden" name="status" value="{{ value }}">
+  {%- if value == 'blocked' %}
+  {{ ui.button(label, kind=kind, small=True, confirm="Block " ~ (name or chat_id) ~ "?", confirm_ok="Block this chat", confirm_detail="The bot ignores its messages until you allow it again.") }}
+  {%- else %}
+  {{ ui.button(label, kind=kind, small=True) }}
+  {%- endif %}
+</form>
+{%- endmacro %}
+
+{#- The chat: its title and @username, then the id and the chat type as a muted detail. -#}
+{% macro chat_cell(c) -%}
+<span class="ops-chat">{{ c.title or 'untitled chat' }}</span>{% if c.username %} <span class="muted">@{{ c.username }}</span>{% endif %}
+<span class="ops-d">{{ c.chat_id }}{% if c.chat_type %} · {{ c.chat_type }}{% endif %}</span>
+{%- endmacro %}
+
+{#- A forwarded domain now. Still open: its tier (high is marked), as it waits for a decision. Decided: the decision,
+    with the tier as a muted detail. -#}
+{% macro now_state(r) -%}
+{%- if not r.domain_id %}<span class="muted">not stored</span>
+{%- elif r.domain_status == 'open' %}{{ ui.tier_pill(r.tier) }} <span class="muted">open</span>
+{%- else %}<span class="ops-calm">{{ ui.status_pill(r.domain_status) }}</span>{% if r.tier %} <span class="ops-d">{{ r.tier }} tier</span>{% endif %}{% endif -%}
+{%- endmacro %}
+
+{% block body %}
+{%- set n_chats = (counts.pending or 0) + (counts.allowed or 0) + (counts.blocked or 0) %}
+{%- set failing = status and status.value.ok == false %}
+{%- set setup = not token_set and not status and not chats %}
+{%- set action %}<span class="visually-hidden">Action</span>{% endset %}
+{%- if failing %}{% set head_count, head_tone = "error", "red" %}
+{%- elif status %}{% set head_count, head_tone = "running", None %}
+{%- elif not token_set %}{% set head_count, head_tone = "not set up", "muted" %}
+{%- else %}{% set head_count, head_tone = "no status yet", "muted" %}{% endif %}
+{%- set last %}last status {{ ui.ago(status.updated_at) if status }}{% if status and status.value.username %} as @{{ status.value.username }}{% endif %}{% endset %}
+{% if status and not failing %}
+{% call ui.page_head("Telegram bot", icon="chat", count=head_count, count_tone=head_tone) %}
+  <span class="ops-head-note">{{ last }}</span>
+{% endcall %}
+{% else %}
+{{ ui.page_head("Telegram bot", icon="chat", count=head_count, count_tone=head_tone) }}
+{% endif %}
+
+{% if failing %}
+{% call ops.notice("error", "Bot process") %}The bot reports an error, {{ last }}: {{ status.value.error }}{% endcall %}
+{% elif setup %}
+{% call ui.panel("Set up the bot", id="setup", sub="nothing has reached the bot yet") %}
+  <ol class="ops-steps">
+    <li><span>Create a bot with <span class="dom">@BotFather</span> in Telegram and copy its token.</span></li>
+    <li><span>Set <code>TELEGRAM_BOT_TOKEN</code> in <code>.env</code>. Chat ids in <code>TELEGRAM_ALLOWED_CHATS</code> are allowed without asking.</span></li>
+    <li><span>Start the bot service: <code>docker compose --profile bot up -d</code>. Its status shows on this page within a minute.</span></li>
+    <li><span>Send the bot a message. The chat appears below, waiting for approval; allow it and the bot starts answering.</span></li>
+  </ol>
+{% endcall %}
+{% elif not status %}
+{% call ops.notice("info", "Bot process") %}Is the bot service running? Start it with <code>docker compose --profile bot up -d</code>{% endcall %}
+{% endif %}
+
+{% if not setup %}
+<div class="kcards ops-kcards" role="group" aria-label="Bot in numbers">
+  {{ ui.kpi_card("Waiting for approval", counts.pending or 0, desc="chats the bot does not answer yet", highlight=counts.pending > 0,
+                 delta=None if counts.pending else "nothing to decide", href="#pending" if counts.pending else None) }}
+  {{ ui.kpi_card("Chats allowed", counts.allowed or 0, total=n_chats if n_chats else None, desc="chats the bot answers",
+                 delta=(counts.blocked or 0) ~ " blocked") }}
+  {{ ui.kpi_card("Checks", "{:,}".format(stats.checks_24h or 0), desc="last 24 hours", delta="{:,} in 30 days".format(stats.checks_30d or 0)) }}
+  {{ ui.kpi_card("Domains forwarded", "{:,}".format(stats.domains_30d or 0), desc="last 30 days",
+                 delta=("%s new, added for review" % stats.new_30d) if stats.new_30d else "none new") }}
+</div>
+{% endif %}
+
+{% call ui.panel("Waiting for approval", id="pending", sub="the bot answers these chats only after you allow them" if pending else None, flush=True) %}
+  {% call ui.table(["Chat", "First seen", "Last seen", ("Messages", "num"), (action, "actions")], label="Chats waiting for approval", class_="table--cards ops-t") %}
+    {% for c in pending %}
+    <tr>
+      <td class="card-title">{{ chat_cell(c) }}</td>
+      <td class="nowrap" data-label="First seen">{{ ui.ago(c.first_seen) }}</td>
+      <td class="nowrap" data-label="Last seen">{{ ui.ago(c.last_seen) }}</td>
+      <td class="num" data-label="Messages">{{ c.total_messages }}</td>
+      <td class="actions">
+        {#- one ink button a view: with several chats waiting, none of them is "the" next step -#}
+        {{ status_form(c.chat_id, 'allowed', 'Allow this chat', 'primary' if pending | length == 1 else '') }}
+        {{ status_form(c.chat_id, 'blocked', 'Block this chat', 'quiet', c.title or c.username) }}
+      </td>
+    </tr>
+    {% else %}{{ ui.empty_row(5, "No chats are waiting. Anyone new who messages the bot shows up here.", "#setup" if setup else None, "Set up the bot") }}{% endfor %}
+  {% endcall %}
+{% endcall %}
+
+{% call ui.panel("Chats", id="chats", sub="most recent first" if others else None, flush=True) %}
+  {% if others | length > 8 %}{{ ops.filter_box("chat-rows", "chats-filter", "Filter chats", "Filter by title, username or id") }}{% endif %}
+  {% call ui.table(["Chat", "Status", "First seen", "Last seen", ("Checks today", "num"), ("All checks", "num"), (action, "actions")], label="Chats", id="chat-rows", class_="table--cards ops-t ops-short ops-chats") %}
+    {% for c in others %}
+    <tr>
+      <td class="card-title">{{ chat_cell(c) }}</td>
+      <td class="ops-calm">{{ chat_pill(c.effective) }}
+        {%- if c.env %} <span class="ops-d">in TELEGRAM_ALLOWED_CHATS{% if c.effective == 'blocked' %}, blocked here{% endif %}</span>{% endif %}
+        {%- if c.status_by %} <span class="ops-d">by {{ c.status_by }}{% if c.status_changed_at %} {{ ui.ago(c.status_changed_at) }}{% endif %}</span>{% endif %}</td>
+      <td class="nowrap muted" data-label="First seen">{{ ui.ago(c.first_seen) }}</td>
+      <td class="nowrap" data-label="Last seen">{{ ui.ago(c.last_seen) }}</td>
+      <td class="num" data-label="Today">{{ c.today_messages }} <span class="ops-d ops-d--m">{{ c.today_ai }} with AI</span></td>
+      <td class="num" data-label="All checks">{{ c.total_messages }} <span class="ops-d ops-d--m">{{ c.total_domains }} domain{{ '' if c.total_domains == 1 else 's' }}</span></td>
+      <td class="actions">
+        {% if c.effective != 'allowed' %}{{ status_form(c.chat_id, 'allowed', 'Allow this chat', 'quiet') }}{% endif %}
+        {% if c.effective != 'blocked' %}{{ status_form(c.chat_id, 'blocked', 'Block this chat', 'quiet', c.title or c.username) }}{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    {% for chat_id in env_unseen %}
+    <tr>
+      <td class="card-title"><span class="ops-chat">{{ chat_id }}</span></td>
+      <td class="ops-calm">{{ chat_pill('allowed') }} <span class="ops-d">in TELEGRAM_ALLOWED_CHATS, not seen yet</span></td>
+      <td data-label="First seen"></td><td data-label="Last seen"></td><td class="num" data-label="Today"></td><td class="num" data-label="All checks"></td>
+      <td class="actions">{{ status_form(chat_id, 'blocked', 'Block this chat', 'quiet') }}</td>
+    </tr>
+    {% endfor %}
+    {% if not others and not env_unseen %}{{ ui.empty_row(7, "No chats yet. Anyone who messages the bot shows up as waiting for approval." if not pending else "No allowed or blocked chats yet. Decide on the waiting chats above.", "#setup" if setup else None, "Set up the bot") }}{% endif %}
+  {% endcall %}
+  {{ ops.show_all("chat-rows", (others | length) + (env_unseen | length), "chats") }}
+{% endcall %}
+
+{% if not setup or recent or top %}
+{% call ui.panel("Recently forwarded", id="recent", sub="what the bot replied, and the domain's state now" if recent else None, flush=True) %}
+  {% call ui.table(["When", "Hostname", "Chat", "Bot said", "Now"], label="Recently forwarded domains", id="recent-rows", tall=True, class_="table--cards ops-t ops-short") %}
+    {% for r in recent %}
+    <tr>
+      <td class="nowrap muted">{{ ui.ago(r.at) }}</td>
+      <td class="card-title">{% if r.domain_id %}<a class="dom" href="/domain/{{ r.domain_id }}">{{ r.host }}</a>{% else %}<span class="dom">{{ r.host }}</span>{% endif %}</td>
+      <td class="muted">{{ r.title or r.chat_id }}</td>
+      <td class="nowrap" data-label="Bot said">{{ verdict_label(r.verdict) }}</td>
+      <td class="nowrap" data-label="Now">{{ now_state(r) }}</td>
+    </tr>
+    {% else %}{{ ui.empty_row(5, "Nothing forwarded yet. Allowed chats can forward a scam message or paste a link.") }}{% endfor %}
+  {% endcall %}
+  {{ ops.show_all("recent-rows", recent | length, "hostnames") }}
+{% endcall %}
+
+{% call ui.panel("Most forwarded", id="top", sub="last 30 days", flush=True) %}
+  {% call ui.table(["Domain", ("Times", "num"), ("Chats", "num"), "Last", "Now"], label="Most forwarded domains, 30 days", id="top-rows", class_="table--cards ops-t ops-short") %}
+    {% for t in top %}
+    <tr>
+      <td class="card-title">{% if t.domain_id %}<a class="dom" href="/domain/{{ t.domain_id }}">{{ t.reg }}</a>{% else %}<span class="dom">{{ t.reg }}</span>{% endif %}</td>
+      <td class="num" data-label="Times">{{ t.n }}</td>
+      <td class="num" data-label="Chats">{{ t.chats }}</td>
+      <td class="nowrap" data-label="Last">{{ ui.ago(t.last_at) }}</td>
+      <td class="nowrap" data-label="Now">{{ now_state(t) }}</td>
+    </tr>
+    {% else %}{{ ui.empty_row(5, "Nothing forwarded in the last 30 days.") }}{% endfor %}
+  {% endcall %}
+  {{ ops.show_all("top-rows", top | length, "domains") }}
+{% endcall %}
+{% endif %}
+
+{% call ui.panel("Bot service", id="service", class_="ops-kv") %}
+  {{ ops.facts([("Token", 'token set' if token_set else 'token not set (TELEGRAM_BOT_TOKEN)'),
+                ("Per chat a day", daily_limit ~ " checks" ~ ((", " ~ ai_limit ~ " AI explanations") if ai_limit is not none else "") ~ " (UTC day)"),
+                ("Kept", "domains for 30 days, no message text"),
+                ("Stored from the bot", ("{:,} domain{}".format(stats.stored_by_bot, '' if stats.stored_by_bot == 1 else 's')) if stats.stored_by_bot else None)]) }}
+{% endcall %}
+{% endblock %}

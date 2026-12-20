@@ -1,6 +1,6 @@
 # Code of conduct
 
-CyberCheck is a small project run by volunteers who want fewer people to lose money to phishing. We want
+LookalikeLog is a small project run by volunteers who want fewer people to lose money to phishing. We want
 everyone who takes part, whether they write code, report a false positive or ask a question, to be
 treated with respect.
 
@@ -35,11 +35,11 @@ with it.
 ## Reporting a problem
 
 If someone's behaviour makes you uncomfortable, or you see something that breaks this code, tell the
-maintainers of https://github.com/AR13X3/cybercheck:
+maintainers of https://github.com/AR13X3/lookalikelog:
 
 - For a public, low-stakes matter, you can comment or open an issue.
 - For anything you would rather keep private, use the repository's private reporting form
-  (https://github.com/AR13X3/cybercheck/security/advisories/new) and start the title with "Conduct:".
+  (https://github.com/AR13X3/lookalikelog/security/advisories/new) and start the title with "Conduct:".
   Only the maintainers can see it. We will not treat it as a security report, and we will not share who
   reported it without your consent.
 - For content that breaks GitHub's own rules, you can also use GitHub's "Report content" option.

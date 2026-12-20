@@ -201,7 +201,7 @@ Machine-readable version: `docs/research/intl-reporting.yaml`.
 
 ## Corrections made
 
-1. **auDA automated lookups.** The researcher called .au RDAP only "tightly rate-limited" and recommended querying it "sparingly". **Correction:** auDA WHOIS Policy clause 5.1(a) prohibits using WHOIS data (which includes RDAP, per clause 2.1) "to support an automated electronic query process". CyberCheck should not look up .au names automatically through rdap.cctld.au or whois.auda.org.au without auDA's permission. The recommendation was changed accordingly.
+1. **auDA automated lookups.** The researcher called .au RDAP only "tightly rate-limited" and recommended querying it "sparingly". **Correction:** auDA WHOIS Policy clause 5.1(a) prohibits using WHOIS data (which includes RDAP, per clause 2.1) "to support an automated electronic query process". LookalikeLog should not look up .au names automatically through rdap.cctld.au or whois.auda.org.au without auDA's permission. The recommendation was changed accordingly.
 2. **Citing auDA clause 14.8(c).** The researcher recommended citing it in .au registrar reports. **Correction:** 14.8(c) is triggered only by reports "via the DNS Abuse Contact", which Schedule 1 nominates between auDA and the registrar. Citing it to a registrar's public abuse address may carry no contractual weight. It was moved to uncertain, with a suggested question to auDA.
 3. **RDAP status strings.** The researcher used `clientHold` and `serverHold`. **Correction:** RDAP JSON uses the RFC 8056 strings with spaces (`client hold`, `server hold`, `client delete prohibited`, and so on), as seen live on Verisign.
 4. **Google attribution source.** "Advisory provided by Google" is in the Safe Browsing Appropriate Usage page, not the Terms. The Terms require "attribution and conspicuous notice" and the 30-minute freshness rule. The source was corrected.
@@ -232,14 +232,14 @@ Machine-readable version: `docs/research/intl-reporting.yaml`.
 - **WHOIS sunset exceptions:** the claim of exceptions for .com, .name and .post. The ICANN announcement page does not mention them.
 - **auDA Policy:** whether .au RDAP actually returns a registrar abuse email (the Schedule A versus clause 4.4 conflict), and the RDAP query limit. Also unconfirmed is whether WHOIS Policy 2025-11 is already in force, or whether the 2014 policy, with similar automated-query wording, still applies until a commencement date.
 - **Microsoft Graph:** whether `urlThreatSubmission` needs a Defender for Office 365 licence, and whether its submissions feed global SmartScreen blocking.
-- **OpenPhish academic use:** whether OpenPhish's "Academic Use" offering (https://openphish.com/academic_use.html exists) would cover CyberCheck. Not read.
+- **OpenPhish academic use:** whether OpenPhish's "Academic Use" offering (https://openphish.com/academic_use.html exists) would cover LookalikeLog. Not read.
 - **auDA complaints route:** the researcher's claim that the auDA Licensing Rules provide a complaints path (registrar first, then auDA) was not re-read in this check. Source to read: https://www.auda.org.au/au-domain-names/au-rules-and-policies/au-domain-administration-rules-licensing-2/
 - **Registry RDAP for gap TLDs:** whether the registries for .io, .co and .me run RDAP servers outside the IANA bootstrap. Not researched.
 
 ## Recommendation
 
 1. **Auto-send through Netcraft only for now.**
-   - Use `POST https://report.netcraft.com/api/v3/report/urls` with a dedicated role mailbox on a domain CyberCheck owns. Free-mail reporters get delayed result emails, and anonymous reports earn no credit.
+   - Use `POST https://report.netcraft.com/api/v3/report/urls` with a dedicated role mailbox on a domain LookalikeLog owns. Free-mail reporters get delayed result emails, and anonymous reports earn no credit.
    - Set `country: "AU"`, a short per-URL `reason` naming the Australian brand, and a base64 screenshot from the sandbox.
    - Batch URLs from the same domain into one submission, because many separate submissions on one domain can lead to rejections.
    - Add a delay between requests, back off on 429, and test against `/api/v3/test` first.
@@ -251,7 +251,7 @@ Machine-readable version: `docs/research/intl-reporting.yaml`.
    - Cloudflare Abuse Reports API, once the entitlement is granted. Use `owner_notification: "send-anon"`, `reported_country: "AU"` and a mobile `reported_user_agent`.
 4. **Send everything else to the human-review queue:** the Google Safe Browsing form, the Microsoft unsafe-site form, the Cloudflare web form, APWG email and form, and registrar and host abuse contacts. Don't plan around Web Risk Submission or PhishTank submissions, and don't send phishing to URLhaus.
 5. **Use lookups for measurement, not for the published blocklist:**
-   - Use Safe Browsing v5 (`hashes:search`, or alpha `urls:search` with at most 50 URLs) and PhishTank checkurl only as "listed at time T" signals, and only if CyberCheck counts as non-commercial.
+   - Use Safe Browsing v5 (`hashes:search`, or alpha `urls:search` with at most 50 URLs) and PhishTank checkurl only as "listed at time T" signals, and only if LookalikeLog counts as non-commercial.
    - Never copy Safe Browsing or OpenPhish community data into the DNS blocklist.
    - If Web Risk Lookup is used, do not call `computeDiff` from the same account unless the $50 per 1,000 repricing is acceptable.
 6. **Find abuse contacts this way:**
@@ -265,9 +265,9 @@ Machine-readable version: `docs/research/intl-reporting.yaml`.
 
 ## Open questions
 
-1. Is CyberCheck "commercial"? This decides whether it can use the Google Safe Browsing API ("not for sale or revenue generating purposes"), urlscan.io's free plan (personal, non-commercial) and the OpenPhish community feed (no organisational operations). Confirm with the user.
+1. Is LookalikeLog "commercial"? This decides whether it can use the Google Safe Browsing API ("not for sale or revenue generating purposes"), urlscan.io's free plan (personal, non-commercial) and the OpenPhish community feed (no organisational operations). Confirm with the user.
 2. Ask auDA whether a low-volume, cached, automated RDAP lookup for suspected phishing domains is acceptable under WHOIS Policy clause 5.1. Also ask which version of the policy is in force, and whether public reporters can reach registrars' "DNS Abuse Contact" under Registrar Agreement clause 14.8.
-3. Ask Netcraft (support@netcraft.com) about numeric rate limits, the 401/403 triggers, and whether a `source` UUID is available for a project like CyberCheck.
+3. Ask Netcraft (support@netcraft.com) about numeric rate limits, the 401/403 triggers, and whether a `source` UUID is available for a project like LookalikeLog.
 4. Does Spamhaus's threat-type list include phishing for URL or domain submissions, and is scripted use of the portal API allowed under its terms?
 5. Will Cloudflare grant the abuse-reports entitlement to a non-Enterprise account, and what value does `{report_param}` take?
 6. Do the .io, .co and .me registries run RDAP servers outside the IANA bootstrap?

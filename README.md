@@ -1,6 +1,6 @@
-# CyberCheck
+# LookalikeLog
 
-CyberCheck finds phishing websites that impersonate **Australian** organisations (banks, myGov, the ATO,
+LookalikeLog finds phishing websites that impersonate **Australian** organisations (banks, myGov, the ATO,
 Centrelink and Medicare, Australia Post, Linkt and other toll roads, telcos, super funds, payment services,
 retailers) within minutes of their TLS certificate appearing in public Certificate Transparency (CT) logs.
 It checks suspicious sites from an isolated browser behind a VPN, asks an AI model to judge the screenshot,
@@ -8,7 +8,7 @@ and prepares takedown reports that a person reviews before they are sent.
 
 Status: **alpha**. It works end to end, but expect breaking changes, rough edges and missing documentation.
 
-Repository: https://github.com/AR13X3/cybercheck
+Repository: https://github.com/AR13X3/lookalikelog
 
 ## Why
 
@@ -19,7 +19,7 @@ after the site goes live. Watching CT is the earliest free signal there is, ofte
 lure is sent.
 
 General-purpose phishing feeds are built for global brands and English-speaking markets in general.
-CyberCheck is tuned for Australia: its brand watchlist (`config/watchlist.yaml`) lists Australian
+LookalikeLog is tuned for Australia: its brand watchlist (`config/watchlist.yaml`) lists Australian
 organisations with their verified official domains, Australian bait words (`rego`, `payid`, `mygov`,
 `linkt`), look-alikes such as `gov-au` and `com-au`, and the reporting channels that exist in Australia.
 
@@ -86,7 +86,7 @@ flowchart LR
    snapshots. It is the only component that ever connects to a suspicious site.
 5. **AI judge.** Claude gets the screenshot and the page facts and returns a structured verdict. The
    result is combined with the name score and the page evidence into a final score
-   (`cybercheck/confidence.py`).
+   (`lookalikelog/confidence.py`).
 6. **Review.** A person confirms or rejects each domain on the dashboard.
 7. **Reporting and blocklist.** Confirmed domains get report drafts and go on the blocklist. Enrichment
    keeps checking them and records when they are taken down.
@@ -95,7 +95,7 @@ The full design, module contracts and database layout are in [docs/ARCHITECTURE.
 
 ## Safety design
 
-CyberCheck handles hostile content and sends reports that can get a website taken down. The design
+LookalikeLog handles hostile content and sends reports that can get a website taken down. The design
 assumes both can go wrong.
 
 - **Only the fetcher visits suspicious sites, and only through the VPN.** It runs in the VPN container's
@@ -133,8 +133,8 @@ networking, so Docker Desktop on macOS or Windows is not a good fit. The core se
 RAM; the optional fetcher needs another 1.8 GB.
 
 ```bash
-git clone https://github.com/AR13X3/cybercheck.git
-cd cybercheck
+git clone https://github.com/AR13X3/lookalikelog.git
+cd lookalikelog
 ```
 
 **1. Settings.** Copy the example. `.env` holds secrets, so keep it private:
@@ -146,17 +146,17 @@ chmod 600 .env
 
 `.env`, `vpn.env` and `data/` are in `.gitignore`. Never commit them.
 
-**2. Postgres.** CyberCheck needs PostgreSQL 17. The core services connect through `127.0.0.1`. If you
-already run Postgres, create a database and a login for CyberCheck and put its URL in `DATABASE_URL` in
+**2. Postgres.** LookalikeLog needs PostgreSQL 17. The core services connect through `127.0.0.1`. If you
+already run Postgres, create a database and a login for LookalikeLog and put its URL in `DATABASE_URL` in
 `.env`. Otherwise start one bound to loopback; this writes a random password straight into `.env`:
 
 ```bash
 PGPASS="$(openssl rand -hex 24)"
-sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql://cybercheck:${PGPASS}@127.0.0.1:5432/cybercheck|" .env
-docker run -d --name cybercheck-db --restart unless-stopped \
+sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql://lookalikelog:${PGPASS}@127.0.0.1:5432/lookalikelog|" .env
+docker run -d --name lookalikelog-db --restart unless-stopped \
   -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_USER=cybercheck -e POSTGRES_DB=cybercheck -e POSTGRES_PASSWORD="$PGPASS" \
-  -v cybercheck-db:/var/lib/postgresql/data \
+  -e POSTGRES_USER=lookalikelog -e POSTGRES_DB=lookalikelog -e POSTGRES_PASSWORD="$PGPASS" \
+  -v lookalikelog-db:/var/lib/postgresql/data \
   postgres:17
 unset PGPASS
 ```
@@ -174,7 +174,7 @@ docker compose logs -f ingest      # hits start arriving within a few minutes
 The database schema is created on first start. Open the dashboard at `http://127.0.0.1:8430` on the
 host (or through an SSH tunnel: `ssh -L 8430:127.0.0.1:8430 your-server`).
 
-**4. Optional: the page fetcher behind a VPN.** Without it, CyberCheck still scores, enriches and lets you
+**4. Optional: the page fetcher behind a VPN.** Without it, LookalikeLog still scores, enriches and lets you
 review domains by name, but takes no screenshots. Choose a VPN with an Australian exit (a commercial
 WireGuard provider, or your own small VPS with `scripts/vps-wireguard-setup.sh`), then:
 
@@ -212,7 +212,7 @@ docker compose run --rm --no-deps ingest rescore                    # re-score s
 
 ## Costs
 
-CyberCheck itself needs no paid service. What can cost money:
+LookalikeLog itself needs no paid service. What can cost money:
 
 - **AI (optional).** Every AI call is reserved against two caps before it is made, under a database
   lock, so concurrent processes cannot overspend together: `AI_DAILY_BUDGET_USD` (default 1.60) and
@@ -234,7 +234,7 @@ CyberCheck itself needs no paid service. What can cost money:
 
 ## Responsible use
 
-CyberCheck is for defending people and brands: finding phishing sites so they can be blocked and taken
+LookalikeLog is for defending people and brands: finding phishing sites so they can be blocked and taken
 down. Do not use it, or the data it collects, to find targets, to build or test phishing kits, to harass
 domain registrants, or to send reports you have not checked. A false report can take down a legitimate
 small business's website; review before you report. Respect the terms of the data sources you connect
@@ -248,9 +248,9 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and th
 
 ## Licence
 
-Copyright (C) 2026 the CyberCheck contributors.
+Copyright (C) 2026 the LookalikeLog contributors.
 
-CyberCheck is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
+LookalikeLog is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
 General Public License as published by the Free Software Foundation, version 3 of the License. It is
 distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
 warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
@@ -259,4 +259,4 @@ The AGPL means that if you run a modified version as a service that other people
 you must offer them the source code of your version.
 
 Third-party components keep their own licences, for example the bundled Inter font
-(`cybercheck/web/static/fonts/Inter-OFL.txt`, SIL Open Font License).
+(`lookalikelog/web/static/fonts/Inter-OFL.txt`, SIL Open Font License).
