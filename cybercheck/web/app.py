@@ -14,6 +14,7 @@ from starlette.datastructures import Headers
 
 from .. import db
 from ..config import settings
+from ..liveness import LIVE_COLS, LIVE_SQL, current_state
 from .common import (STATIC_DIR, StatusLineMiddleware, clean_note, clean_param, fetchall, fetchone, host_allowed,
                      host_rejected_message, refresh_status, same_origin, templates)
 
@@ -67,7 +68,7 @@ NAV = templates.env.globals["nav"]
 
 
 async def overview_stats() -> dict:
-    s = await fetchone("""
+    s = await fetchone(f"""
         SELECT
           (SELECT COALESCE(sum(certs),0) FROM ingest_stats WHERE minute > now() - interval '5 minutes') AS certs_5m,
           (SELECT COALESCE(sum(hostnames),0) FROM ingest_stats WHERE minute > now() - interval '5 minutes') AS hosts_5m,
@@ -77,7 +78,7 @@ async def overview_stats() -> dict:
           (SELECT count(*) FROM domains WHERE status = 'open' AND tier IN ('review','high')) AS open_review,
           (SELECT count(*) FROM domains) AS total,
           (SELECT count(*) FROM domains WHERE status = 'confirmed') AS confirmed,
-          (SELECT count(*) FROM domains WHERE live_state = 'live') AS live,
+          (SELECT count(*) FROM domains WHERE {LIVE_SQL}) AS live,
           (SELECT max(first_seen) FROM domains) AS last_hit,
           (SELECT updated_at FROM kv WHERE key = 'ingest:heartbeat') AS heartbeat
     """)
@@ -91,14 +92,20 @@ async def overview(request: Request):
     return templates.TemplateResponse(request, "overview.html", {"stats": stats, "rows": rows})
 
 
+def _recent_row(r: dict) -> dict:
+    """One row of /api/recent: live_state as it stands now, without the columns read only to work that out."""
+    out = {k: v for k, v in r.items() if k not in ("last_live_at", "dns_state", "takedown_at")}
+    return {**out, "live_state": current_state(r), "first_seen": r["first_seen"].isoformat()}
+
+
 @app.get("/api/recent")
 async def api_recent(after_id: int = 0):
     rows = await fetchall(
         "SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, score, tier, status, "
-        "first_seen, issuer, live_state, ai_verdict, final_score FROM domains WHERE id > %s ORDER BY id DESC LIMIT 100",
+        f"first_seen, issuer, {LIVE_COLS}, ai_verdict, final_score FROM domains WHERE id > %s ORDER BY id DESC LIMIT 100",
         (after_id,))
     stats = await overview_stats()
-    return JSONResponse({"rows": [{**r, "first_seen": r["first_seen"].isoformat()} for r in rows],
+    return JSONResponse({"rows": [_recent_row(r) for r in rows],
                          "stats": {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in stats.items()}})
 
 
@@ -142,9 +149,9 @@ def review_query(tier: str = "", brand: str = "", live: str = "", ai: str = "", 
     if brand:
         where.append("brand_id = %s"); params.append(brand)
     if live == "yes":
-        where.append("live_state = 'live'")
+        where.append(LIVE_SQL)
     elif live == "no":
-        where.append("live_state <> 'live'")
+        where.append(f"NOT {LIVE_SQL}")
     if ai == "none":
         where.append("ai_verdict IS NULL")
     elif ai:
@@ -196,13 +203,14 @@ def _usable_ai(p: dict) -> dict | None:
     return None
 
 
-def evidence(d: dict, pages: list[dict], ai_calls: list[dict] | None = None) -> dict:
+def evidence(d: dict, pages: list[dict], ai_calls: list[dict] | None = None, older_judged: dict | None = None) -> dict:
     """Everything the evidence pane and the domain page show about one domain, from rows already loaded
-    (pure: unit-testable). pages: newest first. ai_calls: page_judge calls, newest first (explanation fallback)."""
+    (pure: unit-testable). pages: newest first. ai_calls: page_judge calls, newest first (explanation fallback).
+    older_judged: the snapshot load_pages found past `pages`; only its AI result is used, it is not listed or counted."""
     shots = [p for p in pages if p.get("screenshot_path")]
     desktop = next((p for p in shots if (p.get("user_agent_profile") or "desktop") != "mobile"), None)
     mobile = next((p for p in shots if p.get("user_agent_profile") == "mobile"), None)
-    judged = [p for p in pages if _usable_ai(p)]
+    judged = [p for p in (*pages, older_judged or {}) if _usable_ai(p)]
     ai_page = next((p for p in judged if _usable_ai(p)["verdict"] != "error"), judged[0] if judged else None)
     ai = dict(_usable_ai(ai_page)) if ai_page else None
     if ai is not None and not ai.get("explanation"):
@@ -221,15 +229,29 @@ def evidence(d: dict, pages: list[dict], ai_calls: list[dict] | None = None) -> 
     }
 
 
+async def load_pages(domain_id: int) -> tuple[list[dict], dict | None]:
+    """The ten newest snapshots, and the newest older one with a usable AI result when none of the ten has a real
+    verdict (a failed check, 'error', is not one): the judge stops at a decision, while a tracked domain is still
+    fetched every few hours."""
+    pages = await fetchall("SELECT * FROM pages WHERE domain_id = %s ORDER BY fetched_at DESC, id DESC LIMIT 10",
+                           (domain_id,))
+    if len(pages) < 10 or any((_usable_ai(p) or {"verdict": "error"})["verdict"] != "error" for p in pages):
+        return pages, None
+    # usable as in _usable_ai; a real verdict goes before an 'error' one, as in evidence()
+    return pages, await fetchone(
+        "SELECT id, fetched_at, ai_result FROM pages WHERE domain_id = %s AND ai_result ->> 'verdict' <> '' "
+        "AND NOT ai_result ? 'invalid' ORDER BY ai_result ->> 'verdict' = 'error', fetched_at DESC, id DESC LIMIT 1",
+        (domain_id,))
+
+
 async def load_evidence(domain_id: int) -> dict | None:
     d = await fetchone("SELECT * FROM domains WHERE id = %s", (domain_id,))
     if not d:
         return None
-    pages = await fetchall("SELECT * FROM pages WHERE domain_id = %s ORDER BY fetched_at DESC, id DESC LIMIT 10",
-                           (domain_id,))
+    pages, older_judged = await load_pages(domain_id)
     calls = await fetchall("SELECT page_id, result FROM ai_calls WHERE domain_id = %s AND purpose = 'page_judge' "
                            "AND result ? 'explanation' ORDER BY at DESC, id DESC LIMIT 5", (domain_id,))
-    return evidence(d, pages, calls)
+    return evidence(d, pages, calls, older_judged)
 
 
 def queue_neighbours(ids: list[int], current: int) -> dict:
@@ -249,11 +271,11 @@ async def review(request: Request, tier: str = "", brand: str = "", live: str = 
     where, params, f = review_query(tier, brand, live, ai, sort)
     rows = await fetchall(
         "SELECT id, registered_domain, unicode_domain, hostnames, brand_id, score, tier, final_score, status, "
-        f"live_state, ai_verdict, ai_confidence, first_seen FROM domains WHERE {where} "
+        f"{LIVE_COLS}, ai_verdict, ai_confidence, first_seen FROM domains WHERE {where} "
         f"ORDER BY {QUEUE_SORTS[f['sort']]} LIMIT {REVIEW_LIMIT}", params)
     counts = await fetchone(
         f"SELECT count(*) AS n, count(*) FILTER (WHERE tier = 'high') AS high, "
-        "count(*) FILTER (WHERE live_state = 'live') AS live, "
+        f"count(*) FILTER (WHERE {LIVE_SQL}) AS live, "
         f"count(*) FILTER (WHERE ai_verdict = 'phishing') AS ai_phish FROM domains WHERE {where}", params)
     brands = await fetchall(f"SELECT brand_id, count(*) AS n FROM domains WHERE {QUEUE_WHERE} "
                             "AND brand_id IS NOT NULL GROUP BY brand_id ORDER BY n DESC, brand_id")
@@ -322,6 +344,20 @@ def domains_query_string(filters: dict, page: int, sort: str = "seen", direction
     return urlencode(pairs)
 
 
+SERIES_DAYS = 14
+
+
+def status_series(rows: list[dict], days: int = SERIES_DAYS) -> dict[str, list[int]]:
+    """For each decision, how many domains entered it on each of the last `days` UTC days, oldest first (the
+    /domains tiles add it up for "+N in 14 days"). rows: [{status, age, n}], age in whole days ago (0 is today). Pure."""
+    out = {s: [0] * days for s in STATUSES}
+    for r in rows or ():
+        s, age = r.get("status"), r.get("age")
+        if s in out and isinstance(age, int) and 0 <= age < days:
+            out[s][days - 1 - age] += int(r.get("n") or 0)
+    return out
+
+
 def sort_links(filters: dict, sort: str, direction: str) -> dict:
     """For each sortable column: the link that sorts by it (flipping the direction when it is the current one)
     and its aria-sort value."""
@@ -362,8 +398,20 @@ async def domains(request: Request, tier: str = "", status: str = "", brand: str
     rows = await fetchall(sql, params + [(page - 1) * PAGE_SIZE])
     total = await fetchone(f"SELECT count(*) AS n FROM domains{where_sql}", params)
     brands = await fetchall("SELECT brand_id, count(*) AS n FROM domains GROUP BY brand_id ORDER BY n DESC")
-    by_status = {r["status"]: r["n"] for r in await fetchall(
-        f"SELECT status, count(*) AS n FROM domains{base_sql} GROUP BY status", base_params)}
+    # `queued`: how many of each decision are in the review queue (review and high tier only), so the Open card
+    # can say how its every-tier count relates to the queue's number
+    status_rows = await fetchall(
+        f"SELECT status, count(*) AS n, count(*) FILTER (WHERE {QUEUE_WHERE}) AS queued "
+        f"FROM domains{base_sql} GROUP BY status", base_params)
+    by_status = {r["status"]: r["n"] for r in status_rows}
+    open_queued = sum(r.get("queued") or 0 for r in status_rows if r["status"] == "open")
+    # the same tiles' "+N in 14 days": domains that entered each decision per UTC day (the day it was decided, or first
+    # seen for one that was never decided), over the last SERIES_DAYS days and under the same filters
+    since = "COALESCE(status_changed_at, first_seen)"
+    series = status_series(await fetchall(
+        f"SELECT status, ((now() AT TIME ZONE 'UTC')::date - ({since} AT TIME ZONE 'UTC')::date) AS age, "
+        f"count(*) AS n FROM domains{base_sql}{' AND' if base_sql else ' WHERE'} "
+        f"{since} > now() - interval '{SERIES_DAYS} days' GROUP BY 1, 2", base_params))
     filters = {"tier": tier if tier in TIERS else "", "status": status if status in STATUSES else "",
                "brand": brand, "q": q}
     n = (total or {}).get("n") or 0
@@ -375,7 +423,8 @@ async def domains(request: Request, tier: str = "", status: str = "", brand: str
         "sort": sort, "dir": dir, "sorts": sort_links(filters, sort, dir),
         "prev_qs": domains_query_string(filters, page - 1, sort, dir) if page > 1 else None,
         "next_qs": domains_query_string(filters, page + 1, sort, dir) if len(rows) == PAGE_SIZE else None,
-        "statuses": STATUSES, "tiers": TIERS, "by_status": by_status,
+        "statuses": STATUSES, "tiers": TIERS, "by_status": by_status, "open_queued": open_queued,
+        "status_series": series, "series_days": SERIES_DAYS,
         # each tile switches the decision filter (the same one again clears it); other filters and the sort stay
         "status_links": {s: "?" + domains_query_string({**filters, "status": "" if filters["status"] == s else s},
                                                        1, sort, dir) for s in STATUSES}})
@@ -388,12 +437,18 @@ async def domain_detail(request: Request, domain_id: int):
         raise HTTPException(404)
     events = await fetchall("SELECT * FROM domain_events WHERE domain_id = %s ORDER BY at, id", (domain_id,))
     checks = await fetchall("SELECT * FROM checks WHERE domain_id = %s ORDER BY at DESC LIMIT 50", (domain_id,))
-    pages = await fetchall("SELECT * FROM pages WHERE domain_id = %s ORDER BY fetched_at DESC, id DESC LIMIT 10", (domain_id,))
+    pages, older_judged = await load_pages(domain_id)
     ai = await fetchall("SELECT * FROM ai_calls WHERE domain_id = %s ORDER BY at DESC LIMIT 10", (domain_id,))
     reports = await fetchall("SELECT * FROM reports WHERE domain_id = %s ORDER BY created_at", (domain_id,))
     queue = await fetchall(f"SELECT id FROM domains WHERE {QUEUE_WHERE} ORDER BY {QUEUE_SORTS['priority']} "
                            f"LIMIT {REVIEW_LIMIT}")
-    ev = evidence(d, pages, [a for a in ai if a.get("purpose") == "page_judge"])
+    ev = evidence(d, pages, [a for a in ai if a.get("purpose") == "page_judge"], older_judged)
+    # the pipeline strip shows the first fetch and the first AI verdict: a tracked domain is fetched every few hours,
+    # so the ten newest snapshots rarely hold them
+    first = await fetchone("SELECT min(fetched_at) AS at, min(ai_judged_at) FILTER (WHERE ai_result ? 'verdict') AS judged "
+                           "FROM pages WHERE domain_id = %s", (domain_id,)) if pages else None
+    ev["first_fetch"] = (first or {}).get("at") or (pages[-1]["fetched_at"] if pages else None)
+    ev["first_judged"] = (first or {}).get("judged")
     return templates.TemplateResponse(request, "domain.html", {
         "d": d, "events": events, "checks": checks, "pages": pages, "ai": ai, "reports": reports,
         "statuses": STATUSES, "bl_scope": ev["bl_scope"], "ev": ev,

@@ -858,6 +858,7 @@ class FakeDB:
                  "queued": sum(r["status"] in ("approved", "sending") for r in rs),
                  "sent": sum(r["status"] == "sent" for r in rs), "sent_24h": sum(r["status"] == "sent" for r in rs),
                  "failed": sum(r["status"] == "failed" for r in rs),
+                 "closed": sum(r["status"] in ("rejected", "skipped") for r in rs),
                  "domains_reported": len({r["domain_id"] for r in rs if r["status"] == "sent"})}]
 
     def unreported(self, p):

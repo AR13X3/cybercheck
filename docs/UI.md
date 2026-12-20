@@ -1,165 +1,158 @@
 # CyberCheck dashboard UI
 
-The dashboard is calm glass on deep charcoal: a big light headline, translucent panels with faint edges, rounded
-pills, thin geometric type, large light numbers with small muted "/ total" suffixes, and glowing dot fields drawn
-from CyberCheck's own data (certificates, hits, pages, AI verdicts, reports). Colour is used sparingly and always
-means something. A reviewer uses it over a private network (a tailnet, say) from a laptop and a phone. This file is
-the contract for anyone building a page: tokens, the shell, components (each with its macro), class names, CSP rules and the JS API.
-
-Files:
+Black and white, with one orange used sparingly. One white window sits on a grey page: a light grey sidebar, a
+hairline, the main area. Cards are white with a thin edge, rows are light grey strips, numbers are small. A reviewer
+uses it over a private network (a tailnet, say) from a laptop and a phone. This file is the contract for anyone
+building a page: principles, tokens, the window, components (each with its macro), data contracts and the JS API.
 
 | File | What |
 |---|---|
-| `cybercheck/web/templates/base.html` | the shell: icon sprite, glass top bar (wordmark, segmented nav, search pill, help button), status strip, `<main>`, toast region |
+| `cybercheck/web/templates/base.html` | the window: icon sprite, sidebar (brand, search, nav, health, AI spend), phone bar and menu sheet, main area, toasts |
+| `cybercheck/web/templates/_brand_mark.html` | the mark (a white open ring with an orange point on an ink tile), included twice by base.html |
 | `cybercheck/web/templates/_ui.html` | Jinja macros for every component: `{% import "_ui.html" as ui %}` |
-| `cybercheck/web/static/app.css` | `@font-face`, tokens, glass, shell, components, aliases for the old class names |
-| `cybercheck/web/static/app.js` | `window.CC`: shortcuts, relative times, dialogs, lightbox, fetch, polling, status strip, tooltips, canvas helpers |
-| `cybercheck/web/static/fonts/Outfit-wght.ttf` | the one bundled font (variable weight, SIL OFL 1.1, licence in `Outfit-OFL.txt`) |
-| `cybercheck/web/common.py` | `status_line()`, `refresh_status()`, `nav_groups()`, `compact()`, `gauge_geom()`, `spark_geom()`, `dot_matrix()`, `asset()`, filters `ago`/`iso`/`utc`/`compact` |
-| `cybercheck/web/templates/_row.html` | triage macros shared by review, domain and domains (see "Pages" below) |
-| `cybercheck/web/templates/ops_macros.html` | tiles and rings for the reports and operations pages: `{% import "ops_macros.html" as ops %}` |
-| `overview.css/js`, `triage.css/js`, `reports.css/js`, `ops.css/js` | one stylesheet and script per page group, loaded in `{% block head %}` / `{% block scripts %}` |
+| `cybercheck/web/static/app.css` | font, tokens, window, components, historical class names |
+| `cybercheck/web/static/app.js` | `window.CC`: shortcuts, dialogs, toasts, tooltips, lightbox, fetch, polling, health, canvas helpers |
+| `cybercheck/web/static/fonts/Inter-latin.woff2` | the one bundled font (variable weight; SIL OFL 1.1, licence in `Inter-OFL.txt`) |
+| `cybercheck/web/common.py` | the health line, nav groups, number and chart geometry, `asset()`, filters `ago iso utc compact resample` |
+| `_row.html`, `ops_macros.html`, `reports_macros.html` | macros shared by the triage, operations and reports pages |
+| `overview.css/js`, `triage.css/js`, `reports.css/js`, `ops.css/js` | one stylesheet and script per page group |
 
-Screenshots of the current look (seeded test data) are in `docs/ui-screenshots/`.
+## Principles
+
+1. **Black and white carry the structure.** White surfaces, hairlines, greys for what is quiet, ink (near-black) for
+   what is strong. Spacing and weight do the work, not boxes inside boxes.
+2. **Orange is a trace.** It says "look here" (high tier, phishing, live, something failed) as a dot, a glyph, a
+   hairline or a 2 px edge. Never a fill behind content, never a button, almost never text. If a screen has more than a
+   handful of orange marks outside the terrain, some of them mean nothing.
+3. **Numbers are small.** A headline number is 20 px at most, in a small tile, in one row of at most six. What it
+   counts exactly goes in the tooltip, not in a second line.
+4. **One ink button a view**: the next step. Everything else is white with a hairline, or quiet.
+5. **Rows are strips**: light grey, 8 px corners, 4 px of air between them, no lines.
+6. **Colour is never the only signal.** Every tone comes with a glyph, an icon or a word.
+7. **Only floating things have a deep shadow** (the button row, toasts, dialogs); the window and the current tab have a
+   hairline one. No gradients, translucency or glows; the
+   terrain's soft haze is the one exception.
+8. **Plain words.** Sentence case, specific. Buttons say what they do ("Confirm phishing"). No all-caps labels, no
+   arrows in button text. An empty state says what happens next.
 
 ## Hard rules
 
-- **CSP** (set on every response by `security_headers` in app.py, `app.CSP`):
-  `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self';
-  object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
-  So templates have **no `style="..."`, no `<style>`, no inline `<script>` and no `on*=` attributes**. The
-  browser ignores them silently. Use classes, `data-*` attributes and a JS file in `cybercheck/web/static/`.
-  SVG uses **presentation attributes** (`width="42"`, `fill="none"`, `stroke-dasharray="1 3"`, `d="..."`) or
-  classes, never `style=`. Scripts may set positions through the CSSOM (`el.style.left = x + 'px'`,
-  `el.style.transform = ...`): that is allowed; `setAttribute('style', ...)` is not.
-- **No external assets.** No CDN, no remote fonts or images. The font is bundled (`/static/fonts/`). CSS
-  `url()` may only point at `data:`, a same-document `#fragment` (SVG gradients) or `fonts/...`
-  (`tests/test_web.py` checks this).
-- **Autoescape stays on. Never use `|safe` or `Markup`.** Hostnames, page titles, URLs, AI text, CT issuer
-  strings and Telegram chat titles all come from attackers. Macro output and `{{ x | tojson }}` are the only
-  markup you pass around. In JS, text goes in with `CC.el(..., {text})` or `textContent`, never `innerHTML`.
-- **Never turn a reported or phishing URL into a link.** Use `ui.url_text(u)`. Links go only to dashboard
-  paths (`/domain/5`, `/screenshot/9`) and to the official report forms that are already linked today.
-  `CC.el` and `CC.badge` refuse any `href` that is not a same-origin path.
-- **Progressive enhancement.** Every page and every action must work with JS turned off. JS adds shortcuts,
-  polling, relative times, dialogs, tooltips, the canvas visuals and copy buttons, nothing that is required. A
-  canvas visual needs a server-rendered fallback (a coarser SVG or a summary table) inside it or next to it.
-- Keep every route, form action, field name and POST meaning. Every POST still calls `same_origin(request)`.
-- Accessibility floor: WCAG AA contrast (the tokens below are checked, including over the hero glow), visible
-  `:focus-visible` rings, landmarks and one `<h1>` per page, a `<label>` on every input, usable at 360 px with
-  no page-level horizontal scroll (wide tables scroll inside `.table-wrap`), touch targets of 40 px or more on
-  narrow screens and touch devices (the CSS handles this for `.btn`, `.icon-btn`, inputs, tabs, nav links,
-  filter pills and badges). Every chart has a `role="img"` with an `aria-label` that states the numbers.
-- **Glass must degrade.** Floating layers are solid by default and only become translucent and blurred inside
-  `@supports (backdrop-filter: ...)`; `prefers-reduced-transparency` makes them solid again. Panels are plain
-  translucent fills with no blur (cheap on a phone). Don't put `backdrop-filter` on an element that has
-  floating children (it becomes their "backdrop root" and they stop blurring the page): the top bar's glass is
-  on its `::before` for that reason.
-- **Motion:** `prefers-reduced-motion` turns off every CSS animation; a canvas must not animate its glow then
-  (check `CC.reducedMotion()`, listen with `CC.onMotionChange`).
-- Copy: sentence case, plain and specific. Buttons say what they do ("Confirm phishing", "Mark false
-  positive"). Don't use all-caps labels, decorative "a · b" strings, or arrows in button text. Empty states say
-  what to do next.
+- **CSP** (every response, `app.CSP`): `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self';
+  connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. So no
+  `style="..."`, no `<style>`, no inline `<script>`, no `on*=` attributes: the browser drops them silently. Use classes,
+  `data-*` and a file in `static/`. SVG takes presentation attributes (`width="42"`) or classes. Scripts may set
+  positions through the CSSOM (`el.style.left = x + 'px'`), never `setAttribute('style', ...)`.
+- **No external assets.** CSS `url()` may only point at `data:`, a `#fragment` of the same document or `fonts/...`.
+- **Autoescape stays on. Never `|safe` or `Markup`.** Hostnames, page titles, URLs, AI text, certificate issuers and
+  chat titles come from attackers. In JS, text goes in with `CC.el(..., {text})` or `textContent`, never `innerHTML`.
+- **A reported or phishing URL is never a link.** Use `ui.url_text(u)`. Links go to dashboard paths and to the official
+  report forms only. `CC.el` and `CC.badge` refuse an `href` that is not a same-origin path.
+- **Every page and action works without JS.** JS adds shortcuts, polling, relative times, dialogs, tooltips, canvas
+  drawing and copy buttons. A canvas needs a server-rendered fallback. A control that does nothing without JS is
+  `class="js-only" hidden`.
+- Keep every route, form action, field name and POST meaning. Every POST handler calls `same_origin(request)` first.
+- Meet the accessibility floor at the end of this file.
+
+`tests/test_web.py` checks the CSP, escaping and asset rules over every template and static file;
+`tests/test_ui_shell.py` checks the palette (contrast, the orange rule, retired tokens) over every stylesheet.
 
 ## Tokens (`:root` in app.css)
 
-Contrast figures are for text on `--glass` over `--bg` unless noted.
+Contrast is WCAG 2.1, on white / on `--surface-2`.
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#1c1e1f` | page background (with a soft teal radial glow at the top, `background-attachment: fixed`) |
-| `--surface`, `--surface-2`, `--surface-3` | `#252728` `#2c2e2f` `#333536` | solid stand-ins for the glass fills: fallbacks, sticky table heads, dialogs |
-| `--glass`, `--glass-2`, `--glass-3` | white at 4.5 %, 7 %, 10 % | panels, tiles, pills and their hover states |
-| `--glass-overlay` | `rgba(36,39,40,.72)` | floating layers when the browser can blur (bar, tooltips, toasts, button row) |
-| `--stroke`, `--stroke-2` | white at 8 %, 14 % | panel edges (decorative), pill and button edges, separators |
-| `--control` | `#747879` | input and toggle outlines (3.2:1, the non-text contrast minimum) |
-| `--text` | `#e9eceb` | body text (12.5:1) |
-| `--muted` | `#a3aba9` | secondary text (6.3:1; 5.3:1 on `--glass-3`; 4.6:1 under the hero glow) |
-| `--faint` | `#7d8583` | dotted baselines and ticks only, **never text** |
-| `--teal` | `#2fd3a7` | **live data, safe, primary action** (7.8:1) |
-| `--green` | `#8bd450` | **protected, benign** (8.2:1) |
-| `--amber` | `#f39a3d` | **needs review, alerts** (6.7:1) |
-| `--red` | `#ff6b6b` | **phishing, danger, destructive** (5.3:1; `#ef4d4d` failed as text on glass) |
-| `--violet` | `#a79bff` | **AI verdicts and AI spend** (6.2:1) |
-| `--grey` | `#a3aba9` | unknown, not judged |
-| `--focus` | `#8ff0d4` | focus rings, row cursor |
-| `--on-accent` | `#16181a` | text on a teal, green, amber, red, violet or light (`--text`) fill (4.9:1 on red, more on the rest) |
-| `--teal-bg` … `--violet-bg`, `--green-bg` | tone at 10-13 % | pill and highlight fills (tone text on them is 4.5:1 or more) |
-| `--teal-line` … `--violet-line`, `--green-line` | tone at 32-36 % | pill borders |
-| `--glow-teal`, `--glow-warm` | | radial glows (hero, `panel(glow=True)`) |
-| `--dm-0` … `--dm-4` | | dot-field intensity steps (empty to full teal) |
-| `--font` (= `--sans`) | Outfit, system-ui | everything. Weights: **300** for big numbers and the headline, **400** for text, **500** for emphasis and active controls |
-| `--mono` | ui-monospace … | only code, report drafts (`textarea`, `pre`), URLs (`.url`), "displays as" IDN text and `ui.dom(..., exact=True)` |
-| `--fs-11/12/13/14/15/18/22/28/36/48` | px | type scale. Body 14, labels 12, panel titles 15, `h1` 36 (28 on phones), big numbers 28-48 |
-| `--radius-sm` / `--radius` / `--radius-lg` / `--radius-pill` | 10 / 16 / 22 / 999 px | inputs and code / tiles, tables, cards / panels / pills and buttons |
-| `--top-h` | 64 px (56 on phones) | height of the sticky top bar: use it for `position: sticky` offsets |
-| `--gap`, `--page-w` | 18 px, 1560 px | grid gap, content width |
+| `--bg` | `#e9e9eb` | the page behind the window |
+| `--frame` | `#f7f7f8` | the sidebar |
+| `--surface` | `#ffffff` | main area, cards, controls |
+| `--surface-2` | `#f7f7f8` | strips, wells, read-only fields |
+| `--surface-3` | `#f1f1f3` | hover, tracks, chips |
+| `--surface-4` | `#e9e9ec` | current nav item, pills, hover on a strip |
+| `--line`, `--line-2` | `#ebebee`, `#dcdde1` | card edges and hairlines; button edges and separators that should be seen |
+| `--control` | `#8a8c92` | field outlines, 3.4 / 3.1 |
+| `--ink`, `--ink-2` | `#0c0d10`, `#2a2c31` | the primary button and the strongest marks, 19.4 / 18.2; hover on ink, 14.0 / 13.1 |
+| `--text` | `#111214` | text, 18.7 / 17.5 |
+| `--muted` | `#63656b` | secondary text, 5.8 / 5.4 (4.8 on `--surface-4` and on `--bg`) |
+| `--faint` | `#a3a5aa` | ticks, dotted lines, idle glyphs, 2.5 / 2.3: **never text** |
+| `--on-ink` | `#ffffff` | text on ink, 19.4 |
+| `--accent` | `#e65200` | the orange, 3.8 / 3.5 (3.1 on a pill, 5.2 on ink): **marks only, never text** |
+| `--accent-ink` | `#b34200` | orange as text, rare, 5.7 / 5.3 (4.7 on a pill) |
+| `--accent-line` | `rgba(230,82,0,.42)` | the ring around an orange dot |
+| `--focus` | `#0c0d10` | focus rings |
+| `--dm-0` to `--dm-4` | `#e4e4e8` to `#0c0d10` | dot fields, empty to full |
 
-Old token names still work so page stylesheets keep rendering: `--panel`, `--panel-2`, `--panel-3` (solid
-`--surface*`: old CSS uses them for sticky bars and line masks), `--line` (= `--stroke`), `--line-strong`
-(= `--control`), `--fs-*`, `--sans`, `--mono`, `--radius`, `--rail-w` (0). New code should use `--glass*` and
-`--stroke*`.
+**Tone slots** hold the colour of a glyph or mark. Their names, and the class names built on them (`pill--teal`,
+`badge--red`, `kpi--green`), are historical and say nothing about the colour:
 
-The meaning of each colour is fixed. **Colour is never the only signal.** Every tone is paired with an icon or
-glyph and text: protected = green shield, danger = red triangle, alert = amber `!` circle, unknown = grey `x`
-square, AI = violet spark, live = teal dot. Pills keep their text glyphs (`●` `▲` `■` `◆` `○` `?`, the tests
-match them). Gradients appear only on gauge arcs, the warm peak chart and the glows.
+| Slot | Colour | Means |
+|---|---|---|
+| `--red` | `--accent` | danger: phishing, high tier, failed |
+| `--amber` | `--ink` | needs a look |
+| `--teal` | `--ink` | live data, fine |
+| `--violet` | `--ink` | AI |
+| `--green` | `#7b7d83`, 4.1 / 3.8 | protected, benign, done |
+| `--grey` | `#86888e`, 3.5 / 3.3 | unknown, not judged |
 
-## Layout (base.html)
+- **Type**: `--font` is Inter, weights 400, 500 and 600. Names in other scripts fall back to the system font. Figures
+  are tabular only where they are compared (`.num`, tiles, counts, `time`): Inter's tabular set also widens the hyphen,
+  which would pull a domain name apart. `--mono` is for code, addresses, URLs and exact spellings. Body 13 px, labels
+  and table heads 12, panel titles 14/600, section heads 15/600, `h1` 22/500 (20 on phones), headline numbers 20/600.
+  Nothing that is read is smaller than 11 px. The scale is `--fs-11 12 13 14 15 18 22`.
+- **Shape**: `--radius-sm` 8 (buttons, fields, strips), `--radius` 10 (number tiles), `--radius-lg` 12 (panels),
+  `--radius-xl` 16 (window, dialogs), `--radius-pill`. `--shadow-pop` is for floating layers only.
+- **Space**: `--gap` 12, `--pad-x` 24 (20 between 900 and 1199 px, 16 on phones), `--frame-pad` 12 (0 on phones),
+  `--side-w` 236, `--rail-w` 64, `--page-w` 1760. `--top-h` is the space above sticky things (12; 60 on phones): use
+  `top: calc(var(--top-h) + N)`.
+
+In a script read a token with `CC.token('--accent')` instead of copying its value.
+
+## The window (base.html)
 
 ```
-<svg class="sprite">           icon symbols (#i-*) and gradients (#cc-grad-gauge, #cc-grad-teal, #cc-grad-warm)
-<header class="topbar">        sticky glass bar, --top-h tall
-  .brand                       wordmark (ring mark + "CyberCheck"), links to /
-  a.menu-btn                   phones only: "Menu" (href="#cc-nav", JS makes it a toggle)
-  div.topnav#cc-nav            desktop: a row; phones: a glass sheet under the bar
-    nav.nav > .nav-seg         segmented pill control: Overview, Review (+count), Domains, Reports, More v
-      a.nav-link[.is-active]   aria-current="page" on the current section, data-chord="g r"
-      details.nav-more         "More" dropdown (native <details>, works without JS): Blocklist, Takedowns, AI, CZDS, Bot
-    form.search-pill           GET /domains?q=, the field / focuses
-    button.icon-btn.topbar-help  round button, opens the keyboard-shortcut help (JS only)
-<div class="statusbar">        status strip: small pills (ct, queue, worker, fetcher, vpn, ai) + "Private dashboard" note
-<main id="main">               <div class="flash-area">{% block flash %}</div>  {% block body %}
+<html class="rail"?>               "rail" when the cookie cc_rail is 1, set by the server, so nothing jumps
+<svg class="sprite">               icon symbols #i-* and the hatch pattern #cc-hatch
+<div class="app">                  grid: sidebar | main
+  header.mobilebar                 under 900 px: brand, .health-pip, a.menu-btn[data-menu-toggle] (href="#cc-nav")
+  aside.sidebar#cc-nav
+    .side-head > a.brand           to /
+    form.search-pill.side-search   GET /domains?q=, the field / focuses
+    nav.side-nav                   Monitor, Respond, Pipeline: names for screen readers, hairlines between
+      a.nav-link[.is-active]       icon, label, queue count or chord hint; aria-current, data-chord, data-label
+    section.side-health            .health-sum and ul#cc-status: one line a service, then the AI spend card
+    .side-tools                    shortcuts help, "Times are UTC", rail toggle
+    a.sheet-close                  closes the menu sheet without JS
+  a.drawer-scrim                   under 900 px: dims the page behind the open sheet
+  main#main                        .flash-area, then the page
 <div class="toasts" id="cc-toasts" aria-live="polite">
 ```
 
-Under 900 px the bar shows the wordmark and the Menu button. The nav, search and help button move into a glass
-sheet. Without JS the Menu button is an `#cc-nav` link and `:target` opens the sheet (a "Close menu" link
-appears in it). With JS it toggles `.is-open`, Esc or a click outside closes it, and the More section opens
-inside the sheet when the current page is one of its entries. The status strip wraps (every segment stays
-visible).
-
-Blocks you can fill:
-
-| Block | For |
+| Width | Layout |
 |---|---|
-| `title` | `CyberCheck · Review queue` style titles (the existing pattern; keep it) |
-| `body` | the page |
-| `flash` | messages above the page, usually `{{ ui.flash(message) }}` |
-| `head` | an extra `<link rel="stylesheet" href="{{ asset('x.css') }}">` if a page really needs one |
-| `scripts` | `<script src="{{ asset('review.js') }}" defer></script>`, loaded after app.js |
-| `body_class`, `page_id` | a class on `<body>` and `data-page="..."` for page scripts |
+| 1200 px and up | full sidebar, or the 64 px icon rail if the user collapsed it |
+| 900 to 1199 px | always the rail, so split views keep their width |
+| under 900 px | a bar (brand, health dot, Menu); the sidebar is a sheet from the left |
 
-`asset("name")` returns `/static/name?v=<content hash>`, so browsers never keep a stale file after a deploy.
-Put page files in `cybercheck/web/static/`. They are served at `/static/`, behind the Host allowlist and with
-the same headers as every route.
+In the rail, labels become tooltips (CSS, from `data-label`), the queue count a ring on its icon (an orange dot when high tier waits), search a button that
+opens into a field on focus, health one mark: a dot when all is well, a ring when a state is unknown, an orange square
+when something needs attention, with a tooltip that names it. The sheet opens without JS through `:target`; with JS it
+takes the focus, locks the page scroll and closes on Esc or a click outside. In a window under 760 px tall the health
+list shows only what needs attention, plus the AI spend.
 
-Nav entries are `(path, label)` in `templates.env.globals["nav"]` (core: Overview, Review, All domains; modules
-append theirs). `common.nav_groups(current_path)` splits them for the bar: paths in `common.NAV_PRIMARY`
-(`/`, `/review`, `/domains`, `/reports`) go in the segmented control, everything else under More.
-`common.NAV_SHORT` shortens labels for the control (`All domains` shows as "Domains"). Each item is
-`{path, label, full, active, chord, chord_label}`. Two-key shortcuts live in `common.NAV_CHORDS`: `g o`, `g r`,
-`g d`, `g p` reports, `g b` blocklist, `g t` takedowns, `g a` AI. `nav_active(current_path, nav_path)` decides
-the highlighted entry; `/domain/<id>` belongs to Domains. The current link is
-`<a class="nav-link is-active" href="/" aria-current="page" ...>` (the overview test matches this).
+Blocks: `title` (`CyberCheck · Review queue`), `body`, `flash`, `head` (a page stylesheet, `{{ asset('x.css') }}`),
+`scripts` (a page script with `defer`, after app.js), `body_class`, `page_id` (becomes `data-page`). `asset("name")`
+returns `/static/name?v=<content hash>`.
 
-## Status strip
+Nav entries are `(path, label)` in `NAV`; modules append theirs. `common.py` maps a path to its group (`NAV_GROUPS`),
+sidebar label (`NAV_LABEL`), icon (`NAV_ICON`) and two-key shortcut (`NAV_CHORDS`: `g o` overview, `g r` review, `g d`
+domains, `g p` reports, `g b` blocklist, `g t` takedowns, `g a` AI). An unlisted path lands in the last group with a dot
+icon. `/domain/<id>` belongs to Domains, `/live/...` to the Overview.
 
-`common.status_line()` (a template global) returns the cached status. `StatusLineMiddleware` refreshes it before
-each page GET when it is older than 15 s. It sits inside the Host allowlist and skips `/static`, `/api`,
-`/healthz`, screenshots and blocklist files. Everything comes from one query, `STATUS_SQL`, with a 2.5 s timeout.
-Any failure renders every segment as "unknown". It never causes a 500. `GET /api/status` returns the same dict
-as JSON (`Cache-Control: no-store`), and app.js polls it every 15 s and updates the pills and the Review count.
+### Health
+
+`common.status_line()` (a template global) returns the cached state. A middleware refreshes it before a page GET when
+it is older than 15 s: one query, 2.5 s timeout, and any failure gives "unknown", never a 500. `GET /api/status` returns
+the same dict (`no-store`); app.js polls it every 15 s and updates the list, the queue count, the spend meter and the
+summary.
 
 ```python
 {"ok": bool, "reason": str, "checked_at": iso,
@@ -167,440 +160,429 @@ as JSON (`Cache-Control: no-store`), and app.js polls it every 15 s and updates 
  "open_review": int|None, "open_high": int|None,
  "worker": "ok|stale|unknown", "worker_age_s": int|None,
  "fetcher": "ok|down|off|error|stale|unknown", "fetcher_detail": str,
- "vpn": "ok|off|unknown", "vpn_country": str|None,
+ "vpn": "ok|off|unknown", "vpn_country": str|None,                 # the egress IP is never shown
  "ai": "ok|warn|over|off|unknown", "ai_spent_today": float|None, "ai_daily_cap": float|None, "ai_pct": int|None,
- "segments": [{"key", "label", "value", "tone", "glyph", "title", "href"}]}   # keys: ct queue worker fetcher vpn ai
+ "segments": [{"key", "label", "value", "tone", "glyph", "title", "href"}]}   # ct queue worker fetcher vpn ai
 ```
 
-Markup (kept for app.js and the tests): `ul#cc-status.statusline > li.seg.seg--<tone>[data-status-key] >
-(a|span).seg-in > span.seg-label + span.seg-glyph + span.seg-value`. A red segment gets a red-tinted pill. The
-fetcher and VPN state come from the fetch job's last result in `kv['job:fetch']`. The egress IP is never shown.
-Pages can listen for updates with `CC.on('status', fn)` instead of polling for the same numbers (`CC.status`
-holds the latest; it has `ai_spent_today` and `ai_daily_cap` for an AI gauge).
+`common.status_summary(st)` is the one-line summary ("All systems normal", "2 need attention", "Some states unknown",
+"Status unknown"); app.js mirrors it. It is about the services only: **the `queue` segment is left out** (a full queue
+is work, not a fault), and the list hides it because the nav shows the count. A service switched off on purpose (muted,
+its value starts with "off") is left out too. When something needs attention, `detail`
+names it ("CT stream: stalled") for the tooltips and the mark's label. Markup, kept for app.js and the tests:
+`ul#cc-status > li.seg.seg--<tone>[data-status-key] > .seg-in > .seg-label + .seg-glyph + .seg-value`; `ai` adds
+`svg.seg-meter`. A page that shows the same numbers listens with `CC.on('status', fn)` instead of polling.
 
 ## Components
 
-Import once per template: `{% import "_ui.html" as ui %}`. Every value is escaped.
+`{% import "_ui.html" as ui %}` once per template. Every value is escaped. Signatures are written with their defaults.
 
-### Icons
-`{{ ui.icon("shield") }}` renders `<svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>`
-(decorative: put the meaning in nearby text or an `aria-label`). `ui.icon(name, class_)` adds classes.
-Badge shapes (solid, `currentColor` with dark cut-outs): `shield`, `danger` (triangle), `alert` (! circle),
-`unknown` (x square), `ai` (spark), `live` (dot with ring), `done` (check circle), `report` (sheet), `dot`.
-UI icons (1.6 px strokes): `search keyboard sliders menu close chevron-down chevron-up chevron-left
-chevron-right clock layers filter pause play refresh plus minus check pulse list grid calendar arrow-up eye copy`.
-In JS: `CC.icon('layers', 'extra-class')`. Size with CSS (`svg.ico` is 18 px).
+### Icons and kinds
 
-**Kinds** (shared by badges, tiles, dot-grid markers, tooltips; `CC.KIND` in JS):
+`ui.icon(name, class_="")` is decorative (`aria-hidden`): put the meaning in text or an `aria-label`. In JS
+`CC.icon(name, cls)`. Solid marks: `shield danger alert unknown ai live done report dot`. Line icons: `search keyboard
+sidebar expand dots sliders menu close chevron-down chevron-up chevron-left chevron-right clock layers filter pause play
+refresh plus minus check pulse list grid calendar arrow-up eye copy`. Sections: `overview inbox globe send ban flag
+spark database chat`.
 
-| kind | icon | tone |
-|---|---|---|
-| `protected` | shield | green |
-| `danger` | danger | red |
-| `alert` | alert | amber |
-| `unknown` | unknown | grey |
-| `ai` | ai | violet |
-| `live` | live | teal |
-| `done` | done | teal |
-| `report` | report | violet |
+Badges, tiles, dot-grid markers and tooltips share one set of **kinds** (`KIND` in _ui.html, `CC.KIND` in app.js):
+`protected` (shield), `danger` (triangle), `alert` (!), `unknown` (x), `ai` (spark), `live` (dot in a ring), `done`
+(check), `report` (sheet).
 
 ### Page head
+
 ```jinja
-{% call ui.page_head("Review queue", sub="7 domains wait for a decision", back="/domains", back_label="all domains") %}
-  {{ ui.link_button("Open the next domain", "/domain/5", kind="primary", shortcut="n") }}
+{% call ui.page_head("Reports", sub="2 confirmed domains have no reports yet.", icon="send", count=7, count_tone="amber") %}
+  {{ ui.link_button("Review the first draft", "#r12", kind="primary") }}
 {% endcall %}
 ```
-A big light `<h1>` (36 px, weight 300) with a small muted subline, and actions on the right. `back` renders a
-glass pill link "← Back to …". Leave out `{% call %}` when there are no actions.
 
-### Panel
+`page_head(title, sub=None, back=None, back_label=None, icon=None, count=None, count_tone=None)`: the section's icon, the
+one `<h1>`, an optional count behind a dot (ink; orange with `amber` or `red`, grey with `muted`), actions on the right.
+`sub` is one line for a fact or a state the page does not show elsewhere, never a sentence about what the page is. `back` adds a link above the title. Without actions, leave out `{% call %}`.
+
+### Numbers
+
 ```jinja
-{% call ui.panel("Why it was flagged", sub="domain score 80", more_href="/domains?brand=commbank", more_label="All commbank domains") %}
-  ...
-{% endcall %}
-```
-A glass panel (22 px radius, faint edge, no header rule). Options: `id`, `level=2`, `flush=True` (no padding,
-for a table inside), `class_`, `glow=True` (a soft teal glow behind the top of the panel; once or twice a page).
-Classes: `.panel > .panel-head > .panel-title, .panel-sub, .panel-more` and `.panel-body`. Lay panels out with
-`.grid-2`, `.grid-3`, `.grid-aside` (2:1, stacks under 1100 px) or `.stack`. `.glass` is the bare glass
-surface for hand-made boxes.
-
-### Hero stage (for a canvas visual)
-```html
-<section class="hero" aria-labelledby="...">
-  <div class="hero-stage">                       <!-- position: relative; give it a height in your CSS -->
-    <canvas ...></canvas>                         <!-- fills the stage; draw with CC.canvasDPR -->
-    <div class="hero-layer">                      <!-- absolute overlay; children get pointer events -->
-      <a class="badge badge--red pin" ...></a>   <!-- .pin centres on its point; JS sets left/top via CSSOM -->
-    </div>
-    {% call ui.fab_row("Terrain controls") %}...{% endcall %}   <!-- floats centred on the bottom edge -->
-  </div>
-</section>
-```
-`.hero` paints the teal and warm radial glow behind it and has no border. Put the no-JS fallback (an SVG or a
-summary table) in the stage and hide it from JS with your page script when the canvas takes over.
-
-### Big numbers
-`{{ ui.stat("882k", "992k", "Attacked assets", sub="of 992k stored", id="s-assets", tone=None, size="lg", href=None) }}`
-renders a small muted label, then a large light number with a small muted "/ total". Sizes `sm` (22 px), `md`
-(28), `lg` (36), `xl` (48). Tones colour the value (teal, amber, red, violet, green). Format numbers first:
-`{{ n | compact }}` gives `882k`, `1.2k`, `2.4M` (`common.compact`, `CC.compact` in JS). The `.of` class is
-the "/ total" suffix anywhere.
-
-### KPI tile
-```jinja
-{% call ui.kpis() %}
-  {{ ui.kpi("certificates, last 5 min", "{:,}".format(stats.certs_5m), id="s-certs", tone="teal") }}
-  {{ ui.kpi("waiting for review", stats.open_review, total=stats.open_all, href="/review", tone="amber", glyph="▲", hint="2 high tier") }}
-{% endcall %}
-```
-The tile is `<div class="kpi"><div class="n">VALUE</div><div class="l">LABEL</div>`. It keeps the old `n`/`l`
-class names and order on purpose (integration tests match `<div class="n">2</div><div class="l">label`); CSS
-shows the label above the number. `total=` appends `<span class="of"> / total</span>` inside `.n`. Tones: teal,
-green, amber, red (these two add a faint tint) and violet. With `href` the whole tile is a link.
-
-### Gauge ring
-```jinja
-{{ ui.gauge(s.ai_spent_today, s.ai_daily_cap, "AI spend today", shown="$%.2f" % s.ai_spent_today,
-            shown_total="$%.0f" % s.ai_daily_cap, sub="resets 00:00 UTC", id="g-ai", href="/ai") }}
-{{ ui.gauge(live, judged, "Live phishing pages") }}
-{{ ui.gauge(open, decided, "Review queue", tone="amber") }}
-```
-A thin 270° ring (gap at the bottom) with the green → amber → red gradient up to the value, a dotted inner
-ring, a needle and an end dot, then the label, a big light number and "/ total". `value`/`total` are numbers
-for the geometry (`common.gauge_geom`: clamps to 0-100 %, a zero total draws an empty ring); `shown`/
-`shown_total` are the texts (default: the numbers, compacted). `tone=` draws a flat arc in that colour instead
-of the gradient. `size=` `sm` (72 px) / default (96) / `lg` (128). The SVG has `role="img"` and
-`aria-label="AI spend today: $1.25 of $5 (25%)"`. To update live, replace the number text (`id`) and re-render
-the page fragment, or redraw: the arc is `path.gauge-arc` (`d` from the same formula).
-
-### Sparkline and peak chart
-```jinja
-{{ ui.sparkline(hits_per_10min, "Hits per 10 minutes, last 24 hours", start="24 h ago", end="now") }}
-{{ ui.sparkline(high_per_hour, "High-tier hits per hour", kind="peaks", tone="warm", start="00:00", end="now") }}
-{{ ui.sparkline(cpm, "Certificates per minute", kind="line", tone="violet", unit="/min") }}
-```
-`values` oldest first. Kinds: `bars` (thin bars, the peak bar brighter), `peaks` (a triangle per non-zero
-value, like the reference's peak chart) and `line`. Every kind has a dotted baseline, a dotted marker at the
-peak, "max N" top right (`show_max=False` hides it) and optional tick labels under the ends. Tones: teal,
-amber, red, violet, green, muted, warm (amber gradient). Size: 100 % wide, 44 px tall (36 for peaks); set
-`.spark-svg { height }` in page CSS to change. The `aria-label` states points, peak and total.
-
-### Badges and tooltips
-```jinja
-{{ ui.badge("danger", d.registered_domain ~ ", AI phishing", href="/domain/" ~ d.id) }}
-{{ ui.badge("alert", "7 domains wait for review", tip="Review queue: 7") }}
-{{ ui.tip("Unsafe connection: login form posts to another host", "danger") }}
-```
-`badge(kind, label, href=None, tip=None, id=None, size="", class_="", data={})`: a round glass badge (32 px;
-`sm` 24, `lg` 40) with the kind's icon in its colour (red and amber glow faintly). `label` is the accessible
-name; `tip` (default: label) shows as a pill tooltip on hover and keyboard focus (`data-tip`; without JS a CSS
-tooltip shows it). With `href` it is a link (dashboard paths only); without, it is `role="img"` (and focusable
-only when it has its own `tip`). A hovered or focused badge grows with the `scale` property, not `transform`, so a
-`.pin`'s `translate(-50%, -50%)` centring holds, and a linked badge keeps its tone colour on hover. `ui.tip(text, kind=None)` is a static pill with an icon, for a label that is
-always shown. Any element with `data-tip="text"` (plus optional `data-tip-sub` and `data-tip-kind`) gets the
-JS tooltip.
-
-### Category tiles
-```jinja
-<div class="tiles">
-  {{ ui.tile("danger", "Phishing", n.phishing, n.judged, "AI verdicts", href="/live/list?verdict=phishing") }}
-  {{ ui.tile("alert", "Suspicious", n.suspicious, n.judged, "AI verdicts", href="...") }}
-  {{ ui.tile("protected", "Benign or parked", n.benign, n.judged, "AI verdicts", href="...") }}
-  {{ ui.tile("unknown", "Not judged", n.unjudged, n.total, "Domains", href="...") }}
+<div class="kcards">
+  {{ ui.kpi_card("Hits, 24 h", "766", desc="New lookalike domains, last 24 hours", foot="258 review", id="s-hits",
+                 series=ter.spark | resample(24), chart_label="Hits per hour, last 24 hours", href="/live/list") }}
 </div>
 ```
-`tile(kind, label, value, total=None, caption=None, href=None, id=None)`: icon + label at the top, small muted
-caption and a big light "n / total" at the bottom. `.tiles` is an auto-fit grid (150 px minimum).
 
-### Dot grid with labelled rows
-```jinja
-{{ ui.dot_grid(rows, "Pipeline by stage, last 24 hours: 1,204 seen, 96 scored, ...", cols=["24 h ago", "12 h", "now"]) }}
-```
-`rows`: `[{"label": "Seen in CT", "total": "1,204", "cells": [{"level": 0-4 or None, "title": "14:00 UTC: 87",
-"marker": None or a kind}]}]`. One dot per cell (cells share the width equally), sized and brightened by level
-(4 glows); `None` is an empty outline; a `marker` replaces the dot with that kind's icon. Row labels left, totals
-right, optional evenly spread tick labels underneath. The whole grid is one `role="img"`, so put the numbers in
-`label`; `title`s give hover detail. Compute levels in Python (for example `-(-4 * v // peak)` like
-`dot_matrix`).
+`kpi_card(label, value, total=None, desc=None, delta=None, delta_tone="muted", foot=None, series=None, chart_label=None,
+tone="accent", highlight=False, href=None, id=None, class_="", min_points=3)` is the number tile. The label must stand on
+its own. `desc` is the full sentence: the tooltip, and hidden text for screen readers. `foot` and `delta` are a few words
+beside the number. `series` draws a 52 px trend line, unless fewer than `min_points` values are non-zero.
+`highlight=True` puts the orange dot before the label: one tile a row, only while the number needs a look. `tone` and
+`delta_tone` only add a class. Keep labels unique on a page: the tests find a tile by its label.
 
-### Data table
+- `stat(value, total=None, label=None, sub=None, id=None, tone=None, size="md", href=None)`: the same without a box, for
+  a page head or a panel. `md` is 20 px, `sm` 15. No page uses it now.
+- `kpi(label, value, id=None, tone=None, hint=None, href=None, glyph=None, total=None)` in `{% call ui.kpis() %}`: a
+  plain tile with fixed markup (`.n`, then `.l`).
+- `tile(kind, label, value, total=None, caption=None, href=None, id=None)` in a `.tiles` box: one category as a strip.
+
+### Panels and layout
+
+`{% call ui.panel(title=None, id=None, sub=None, level=2, flush=False, class_="", more_href=None, more_label=None) %}`: a
+white card with a 14 px title, a muted `sub` and an optional quiet link on the right. `flush=True` gives a table the full
+width. A panel inside a panel becomes a grey well. Grids: `.grid-2`, `.grid-3`, `.grid-aside` (2 to 1), `.stack`, `.row`;
+inside them the gap is the only space between panels. A title over several panels is
+`<div class="section-head"><h2>...</h2><span class="chip">12</span></div>`.
+
+### Charts
+
+SVG or CSS, ink on white; the latest or the important value is orange. Each is `role="img"` with the numbers in its
+label.
+
+| Macro | What |
+|---|---|
+| `area_chart(values, label=None, tone="accent", id=None, class_="", end_dot=True, w=120, h=40)` | a thin smooth line (monotone, so it never overshoots) with an orange end dot, over a faint diagonal hatch (`#cc-hatch`). `label=None` makes it decorative |
+| `sparkline(values, label, kind="bars", start=None, end=None, tone="teal", show_max=True, id=None, class_="", unit="")` | `bars`, `peaks`, `line` or `area` with a dotted baseline, "max N" and tick labels. `tone="red"` makes the peak bar orange |
+| `dot_grid(rows, label, cols=None, class_="")` | one row a stage, one dot a bucket: size and grey say how much, darker is more. A `danger` marker is a ringed orange dot, other markers are their icon |
+| `gauge(value, total, label, shown=None, shown_total=None, tone=None, sub=None, id=None, href=None, size="")` | a 270 degree ink arc with an orange point, 84 px (`sm` 64, `lg` 104) |
+| `meter(value, max=100, label="", tone=None)` | a 3 px bar, orange from 90 % |
+| `dot_matrix(m, label=...)` | 24 rows of 60 minutes from `common.dot_matrix()`; no page uses it now |
+
+`dot_grid` rows are `[{"label", "total", "cells": [{"level": 0-4 or None, "title": str, "marker": None or a kind}]}]`;
+`None` is a bucket that has not happened yet. Squeeze a long series first: `values | resample(24)` sums the buckets,
+`resample(24, "mean")` averages them.
+
+### Tables
+
 ```jinja
-{% call ui.table(["Seen", "Tier", ("Score", "num"), "Hostname", "Status"], label="Review queue", id="rows", tall=True, rows=True) %}
+{% call ui.table(["Seen", "Tier", ("Score", "num"), "Hostname"], label="Review queue", rows=True, class_="table--cards") %}
   {% for r in rows %}<tr data-href="/domain/{{ r.id }}">...</tr>
-  {% else %}{{ ui.empty_row(5, "Nothing waits for review.", "/domains", "Browse all domains") }}{% endfor %}
+  {% else %}{{ ui.empty_row(4, "Nothing waits for review.", "/domains", "Browse all domains") }}{% endfor %}
 {% endcall %}
 ```
-This renders `.table-wrap > table.data` in a glass box: a sticky solid header, hairline rows, a row hover.
-`label` makes the scroll area a focusable named region. `tall=True` caps the height at 72vh. `rows=True` adds
-`data-rows` to the tbody: `j`/`k` move a row cursor (`tr.is-cursor`) and `o` opens the row. Cell classes:
-`.num`, `.nowrap`, `.actions`, `.dom`. `table.table--cards` turns rows into cards under 600 px (cells labelled
-from `data-label`; `.card-title`, `.card-wide` and `.actions` span the row). A new live row gets
-`class="is-new"`: a 1.8 s teal fade.
 
-### Pills
-| Macro | Values, tone and glyph |
+`table(headers, label=None, id=None, tall=False, rows=False, class_="")`: grey strips under small grey heads. `label`
+makes the scroll box a focusable region, `tall` caps it at 72vh under sticky heads, `rows` turns on `j` `k` `o` over
+`tr[data-href]`. Cell classes: `.num .nowrap .actions .dom`. With `table--cards` each row becomes a card under 600 px:
+give cells a `data-label`, and `.card-title`, `.card-wide` or `.actions` to span the card. Without it a wide table
+scrolls inside its own box.
+
+### Pills and badges
+
+A pill is a small grey chip with a word; only its glyph carries the tone.
+
+| Macro | Values |
 |---|---|
-| `ui.tier_pill(tier)` | high: red ▲, review: amber ◆, watch: muted ○ |
-| `ui.status_pill(status)` | open: outline ○, confirmed: red ✕ "confirmed phishing", false_positive: teal ✓ "false positive", benign: teal ✓ |
-| `ui.verdict_pill(verdict, confidence=None)` | always violet ("AI phishing 97%"). The glyph shows severity: phishing ■ red, suspicious ▲ amber, benign ✓ green, parked –, error !. No verdict gives muted text |
-| `ui.live_pill(state)` | live: red ●, down/no_dns: muted ○, blocked: amber ▲, unknown: "not checked" ? |
-| `ui.health_pill(state, text=None)` | ok/live: teal, stale/warn: amber, down/error/over: red, off: muted, unknown: ? |
-| `ui.pill(text, tone, glyph=None, title=None)` | generic. Tones: teal, green, amber, red, violet, muted, outline |
+| `tier_pill(tier)` | high ▲ (orange), review ◆, watch ○ (plain muted text) |
+| `status_pill(status)` | open ○ (outline), confirmed phishing ✕ (orange), false positive ✓, benign ✓ |
+| `verdict_pill(verdict, confidence=None)` | "AI phishing 97%" ■ (orange), suspicious ▲, benign ✓, parked –, error !; without a verdict, muted text |
+| `live_pill(state)` | live ● (orange), down ○, no DNS ○, blocked ▲, not checked ?. Pass `r \| current_state`, never `r.live_state`: that stays `live` when the name is gone (cybercheck/liveness.py) |
+| `health_pill(state, text=None)` | ok, warn, down, off, unknown |
+| `pill(text, tone="muted", glyph=None, title=None)` | tones `teal green amber red violet muted outline` |
 
-Pills are fully rounded, 22 px, with a tinted fill and a tone border.
+`badge(kind, label, href=None, tip=None, id=None, size="", class_="", data={})` is a round mark, 28 px (`sm` 22, `lg` 36;
+34 on touch). `danger` is ink with a white triangle, the rest white with an ink or grey icon. `label` is its name, `tip`
+(default: the label) its tooltip. `.pin` centres a badge on a point of a `.hero-stage`. `tip(text, kind=None, class_="")`
+is a label drawn in place.
 
 ### Buttons and controls
+
 ```jinja
-{{ ui.button("Confirm phishing", kind="danger", name="status", value="confirmed", shortcut="c",
-             confirm="Confirm " ~ d.registered_domain ~ " as phishing?", confirm_detail="Reports are drafted and the blocklist is rebuilt.") }}
-{{ ui.button("Mark false positive", name="status", value="false_positive", shortcut="f") }}
-{{ ui.link_button("Open the review queue", "/review", kind="quiet") }}
-{{ ui.post_button("/blocklist/rebuild", "Rebuild now", kind="primary") }}
+{{ ui.button("Close report", kind="danger", shortcut="a", confirm="Close this report?", confirm_ok="Close report",
+             confirm_detail="It will not be sent.") }}
 ```
-Pill buttons. Kinds: `""` (glass), `primary` (teal fill, dark text), `danger` (red fill, dark text), `quiet`
-(text only, teal), plus the class `.btn--light` (the light pill used for "View"-style emphasis). `small=True`
-for `.btn--sm`. Loading is automatic: on submit, app.js adds `.is-loading` (a spinner) and `aria-disabled` to the
-pressed button and ignores a second submit. Opt a form out with `data-no-busy`; in scripts use
-`CC.busy(btn, on)`. `shortcut="c"` adds `data-shortcut`, `aria-keyshortcuts` and a small `<kbd>` hint (hidden on
-touch devices and without JS).
 
-**Round icon buttons**
-```jinja
-{{ ui.icon_button("pause", "Pause live updates", pressed=False, data={"action": "pause"}, js_only=True) }}
-{{ ui.icon_button("clock", "Window: 24 hours", href="/?window=7d", text="24 h") }}
-```
-`icon_button(icon, label, href=None, type="button", name=None, value=None, pressed=None, id=None, class_="",
-data={}, shortcut=None, js_only=False, size="", tone=None, text=None, disabled=False)`: a 38 px round glass
-button (`sm` 32, `lg` 46; 42 on touch). `label` is the `aria-label` and the tooltip. `pressed=True/False` makes
-it a toggle (`aria-pressed`; pressed draws a light fill; flip the attribute in your script). `text` adds a short
-visible chip label ("24 h"), making it a pill. `data={"k": v}` writes `data-k`. Use `href` for no-JS fallbacks
-(a window switch is a link to `?window=7d`); use `js_only=True` for buttons that do nothing without JS.
+| Kind | Look | For |
+|---|---|---|
+| `primary` | ink | the next step, one a view |
+| `""` | white, hairline | everything else |
+| `danger` | white with an orange dot; ink with the dot in its confirm dialog, or when it is also the next step (`btn btn--primary btn--danger`, as on "Confirm phishing") | destructive, or "this is phishing" |
+| `quiet` | text only | minor actions inside content |
 
-**Floating button row**: `{% call ui.fab_row("Terrain controls") %}…icon buttons…{% endcall %}` renders
-`<div class="fab-row" role="group" aria-label>`: a glass pill holding transparent round buttons. Inside `.hero`
-it floats centred on the bottom edge. `<span class="fab-sep" aria-hidden="true"></span>` is a divider.
+- `button(label, kind="", name=None, value=None, type="submit", formaction=None, disabled=False, confirm=None,
+  confirm_ok=None, confirm_detail=None, shortcut=None, id=None, small=False, title=None)`
+- `link_button(label, href, kind="", small=False, shortcut=None)`
+- `post_button(action, label, fields={}, kind="", confirm=None, confirm_ok=None, confirm_detail=None, small=False,
+  shortcut=None)`: a one-button POST form.
+- `icon_button(icon_name, label, href=None, type="button", name=None, value=None, pressed=None, id=None, class_="",
+  data={}, shortcut=None, js_only=False, size="", text=None, disabled=False)`: 32 px (`sm` 28, `lg` 40; 40 on
+  touch). `label` is the name and the tooltip, `text` a short visible word. `pressed=True/False` makes a toggle; pressed
+  is ink.
+- `{% call ui.fab_row(label="Controls", class_="") %}`: round buttons in a floating row on the bottom edge of a `.hero`,
+  with `<span class="fab-sep" aria-hidden="true"></span>` between groups.
+- `segmented(items, active=None, label="View", class_="")` and `tabs(items, active=None, label="Sections", class_="")`: a
+  grey track, the current one white. Items are `(href, label)` or `(href, label, count)`. `#id` links in `tabs` become
+  in-page tabs with JS; without it they are jump links and every panel shows.
 
-**Segmented control**: `{{ ui.segmented([("/?w=6h", "6 h"), ("/?w=24h", "24 h"), ("/?w=7d", "7 d")], active="/?w=24h", label="Window") }}`
-is `ui.tabs` drawn compact and inline (`nav.tabs.segmented`): a glass track whose active segment is a light
-pill. `ui.tabs` itself now has the same look (full size).
+On submit, app.js marks the pressed button `.is-loading` and ignores a second submit (opt out with `data-no-busy` on the
+form).
 
-**Filter pills** ("Belongs to [War Room v]"):
-```jinja
-{% call ui.filter_bar(label="Overview filters") %}
-  {{ ui.filter_pill("Window", "window", [("6h", "6 h"), ("24h", "24 h"), ("7d", "7 days")], selected=window) }}
-  {{ ui.filter_pill("Tier", "tier", ["high", "review", "watch"], selected=tier, any_label="Any tier") }}
-{% endcall %}
-```
-`filter_pill(label, name, options, selected="", id=None, any_label=None)`: a small muted label and a rounded
-select with a caret (`id` defaults to `fp-<name>`). `filter_bar(action="", label="Filters", apply="Apply",
-class_="")` is the GET form around them with an Apply button. There is no submit-on-change on purpose (it would
-reload while a keyboard user arrows through options).
+**Confirm dialog**: `confirm=` on a button, or `confirm_attrs(message, ok=None, tone="danger", detail=None)` on hand-made
+markup. With JS a dialog asks first and the form goes out with the same submitter. Without JS the button posts at once,
+so use it only where that is acceptable.
 
-**Search pill**: `{{ ui.search_pill("q", filters.q, label="Search hits", placeholder="Search by domain", action="/live/list") }}`
-is its own GET form (don't put it inside another form) with a round search button; the field is the one `/`
-focuses.
+### Filters and forms
 
-### Confirm dialog (degrades to a plain POST)
-Put `data-confirm="Question?"` on a submit button (or on the `<form>`). Optional: `data-confirm-ok`,
-`data-confirm-detail`, `data-confirm-title`, `data-confirm-tone="danger|primary"`. `ui.button(..., confirm=...)`
-writes them; `ui.confirm_attrs(message, ok, tone, detail)` writes them on hand-made markup. With JS a glass
-`<dialog>` asks first (focus on Cancel for danger), then the form is submitted **with the same submitter**.
-Without JS the button posts at once, so only use confirm where a direct post is still acceptable.
+- `{% call ui.filter_bar(action="", label="Filters", apply="Apply", class_="") %}` is a GET form around
+  `filter_pill(label, name, options, selected="", id=None, any_label=None)`. The Apply button is there on purpose:
+  submitting on change would reload while a keyboard user steps through the options.
+- `search_pill(name="q", value="", label="Search", placeholder=None, action=None, id=None, shortcut=None)` is its own GET
+  form.
+- `field(label, name, value="", type="text", id=None, placeholder=None, hint=None, maxlength=None, required=False,
+  autocomplete="off", search=False, shortcut=None, class_="")`,
+  `select_field(label, name, options, selected="", id=None, hint=None, any_label=None, class_="")`,
+  `textarea_field(label, name, value="", rows=6, id=None, hint=None, maxlength=None, readonly=False, class_="")`. Options
+  are values or `(value, label)` pairs. White fields with a 3:1 outline (filter selects keep the light
+  hairline: their words and the caret mark them); textareas are monospace.
+- The decision form keeps a disabled, hidden first submit button, so Enter in the note never decides.
 
-### Forms
-```jinja
-<form method="get" class="filters" role="search">
-  {{ ui.field("Search", "q", filters.q, type="search", placeholder="domain or hostname", search=True) }}
-  {{ ui.select_field("Tier", "tier", ["high", "review", "watch"], selected=filters.tier, any_label="Any tier") }}
-  {{ ui.button("Apply filters") }}
-</form>
-{{ ui.textarea_field("Body (plain text)", "body", r.body, rows=18, id="bo" ~ r.id) }}
-```
-Inputs are 10 px-radius fields with a darker fill and a 3:1 outline (`--control`); textareas use the
-monospace font (drafts). Signatures unchanged: `field(label, name, value, type, id, placeholder, hint,
-maxlength, required, autocomplete, search, shortcut, class_)`, `select_field(label, name, options, selected, id,
-hint, any_label, class_)`, `textarea_field(label, name, value, rows, id, hint, maxlength, readonly, class_)`.
-Classes: `.field`, `.hint`, `.input`, `.filters`, `.field--inline`, `form.inline`. Reminder for the domain
-decision form: keep the disabled, hidden first submit button that stops Enter from submitting a decision.
+### Everything else
 
-### Key-value list, empty state, flash, toast, tabs, kbd
-- `{% call ui.kv() %}{% call ui.kv_item("Registrar") %}…{% endcall %}{% endcall %}`: `dl.kv`, two columns,
-  stacks under 560 px, frameless inside a panel.
-- `{{ ui.empty(title, text, href, action) }}` and `ui.empty_row(colspan, text, href, action)`. Keep the existing
-  empty-state sentences where tests assert them ("Nothing here.", "No email drafts waiting.", ...).
-- `{{ ui.flash(message, tone) }}`: ok ✓ / info ● / warn ▲ / error ■ (role=alert), a glass bar with a tone tint.
-  `.msg` and `.warn` still work. Client side: `CC.toast("Copied", "ok")` (a glass pill with a tone dot).
-- `{{ ui.tabs(items, active, label) }}`: server links or in-page `#` tabs (JS turns them into a real tablist;
-  without JS they are jump links and every section shows).
-- `{{ ui.kbd("g r") }}`.
-
-### Domains, URLs, times, copying
-- `ui.dom(host, unicode=None, href=None, exact=False)`: a domain in the UI font. When the display form differs
-  (an IDN) it adds "displays as …" in amber monospace. `exact=True` renders the name in monospace (`.dom--exact`):
-  use it where `rn`/`m` or `l`/`1` look-alikes matter, such as the domain page heading and the evidence pane.
-- `ui.url_text(u)`: a URL as monospace text in a glass chip, never a link.
-- `ui.ago(ts, fallback="-")`: `<time datetime title="YYYY-MM-DD HH:MM UTC">3m ago</time>`, refreshed live.
-  Filters: `ts|ago`, `ts|iso`, `ts|utc`, and `n|compact`.
-- `ui.copy_button(text=None, target=None, label="Copy")`: hidden without JS.
-
-### Meter
-`{{ ui.meter(s.spent_today, s.daily_cap, "Daily AI cap") }}`: a 5 px rounded SVG bar, `role=img` with the
-percentage. Tone automatic (≥ 90 red, ≥ 70 amber, else teal) or `tone="violet"`/`"green"`. Markup kept:
-`<svg class="meter meter--red" ...><rect class="meter-track" .../><rect class="meter-fill" ... width="25" height="4"/></svg>`.
-
-### Screenshot frame and lightbox
-`{{ ui.shot(p.id, "Screenshot of the page at " ~ (p.final_url or p.url), caption="Desktop, 3m ago", profile=p.user_agent_profile) }}`.
-A link to `/screenshot/<id>` around a lazy `<img class="shot">`; with JS it opens a glass lightbox (←/→ step
-through every `a[data-lightbox]`).
-
-### Dot-matrix heatmap (unused)
-`common.dot_matrix(certs, flags)` and `{{ ui.dot_matrix(m) }}` still work (24 rows × 60 minutes; teal dots that
-glow at the top level; review = amber ring, high = red square), but no page uses them since the overview moved
-to the canvas terrain. Prefer the terrain pattern or `ui.dot_grid` for new work.
-
-### Live indicator
-`class="cursor"` on a caption adds a pulsing teal dot (static under reduced motion); `<span class="live-dot"></span>`
-is a still one.
-
-## Old class names (still styled)
-
-`.pill` with `.t-high`, `.t-review`, `.t-watch`, `.t-ok`; `.cards > .card > .n + .l`; `.card`; `.kv`;
-`.grid2`; `.muted`; `.dom`; `.num`; `.shot`; `.flex`; `form.inline`; `button.primary`; `.scroll`; `tr.new`;
-bare `table`/`th`/`td`; `pre`; `textarea`; `.field`, `.warn`, `.msg`, `.banner`, `details.draft`. The rail
-classes (`.rail`, `.rail-link`, `.rail-badge`, `.prompt`) are gone with the rail.
+- `{% call ui.kv() %}{% call ui.kv_item("Registrar") %}...{% endcall %}{% endcall %}`: a key-value list.
+- `empty(title, text=None, href=None, action=None)`, `empty_row(cols, text, href=None, action=None)`.
+- `flash(message, tone="ok")`: ok ✓, info ●, warn ▲, error ■ (`role="alert"`); warn and error get a 2 px orange edge.
+- `dom(host, unicode=None, href=None, exact=False)`: a domain. An IDN adds "displays as ..."; `exact=True` is monospace,
+  for look-alike letters. `url_text(u)`: a URL as text, never a link.
+- `ago(ts, fallback="-")`: a `<time>` with the UTC time as its title, refreshed live. `kbd(keys)`.
+  `copy_button(text=None, target=None, label="Copy")`.
+- `shot(page_id, alt, caption=None, profile=None)`: a screenshot that opens in the lightbox (a plain link without JS).
+- `class="cursor"` adds a pulsing orange dot after a caption; `<span class="live-dot"></span>` is a still one.
+- Historical class names that still work: `.card .cards .kpi .grid2 .flex .scroll .banner .msg .warn`, `button.primary`,
+  `form.inline`, `details.draft`, and bare `table`, `pre` and `textarea`.
 
 ## JavaScript API (`window.CC`)
 
-app.js loads with `defer` on every page. Page scripts go in `{% block scripts %}` and run after it. Plain
-ES2017, no frameworks. Build DOM with `CC.el` or `textContent`. **Never** use `innerHTML` with data.
+app.js loads with `defer` on every page; page scripts run after it. Plain ES2017, no framework.
 
 | Call | Does |
 |---|---|
-| `CC.ready(fn)` | runs fn once the DOM is ready |
-| `CC.$(sel, root)`, `CC.$$(sel, root)` | querySelector, and querySelectorAll as an array |
-| `CC.el(tag, attrs, ...children)` | creates an element. Strings become text nodes. `attrs`: `class`, `text`, `dataset: {}`, `on: {click: fn}`, others via setAttribute. Throws on `on*` attributes and on `href`/`src`/`action` that is not a same-origin path |
-| `CC.icon(name, cls)` | an `<svg class="ico"><use href="#i-name"/></svg>` from the sprite |
-| `CC.badge(kind, label, {href, tip, size, class})` | the same markup as `ui.badge()`; `tip` may be a string or an array of lines (title first) |
-| `CC.KIND` | kind → `[icon, tone]` (the table above) |
-| `CC.tooltip.show(anchor, content, {kind})`, `.hide()`, `.anchor` | the one floating pill tooltip (`#cc-tip`, `role=tooltip`, text only). `anchor` is an element or a viewport point `{x, y}` (for canvas hover). `content` is a string, a Node, or an array of lines (first = title, rest muted). Adds `aria-describedby` to an element anchor when the text differs from its label. Hidden on scroll and Esc |
-| `CC.canvasDPR(canvas, cssW?, cssH?, maxDpr=2)` | sizes the backing store to CSS size × devicePixelRatio (capped) and scales the context; returns `{ctx, w, h, dpr}`. Draw in CSS pixels; call again after a resize |
-| `CC.observeSize(el, fn)` | `fn({width, height})` at most once per frame when the box changes (ResizeObserver, falls back to window resize). Returns `stop()` |
-| `CC.loop(fn)` | rAF loop `fn(timeMs, dtMs)`, skips frames in hidden tabs. `{start(), stop(), running()}`. Don't start it under reduced motion: draw one still frame instead |
-| `CC.reducedMotion()`, `CC.onMotionChange(fn)` | the `prefers-reduced-motion` state and its changes |
-| `CC.token('--teal')` | a token's value from app.css, for canvas colours |
-| `CC.compact(n)` | `882k`, `1.2k`, `2.4M` (same as the `compact` filter) |
-| `CC.fmtInt(n)` | `1,234` in en-AU |
-| `CC.isLocalPath(u)` | true for `/x`, `?q`, `#id`. False for `//host`, `javascript:` and absolute URLs |
-| `CC.data(id)` | parses `<script type="application/json" id="...">{{ value | tojson }}</script>` (allowed by the CSP: data, not script). Use it for a chart payload |
-| `CC.getJSON(path)` | same-origin GET with `Accept: application/json` and `no-store`. Rejects on non-2xx with `err.status` |
-| `CC.post(path, data, {submitter, accept})` | same-origin POST, url-encoded. Rejects with `err.status` and `err.detail` |
-| `CC.poll(pathOrFn, ms, onData, {immediate, onError})` | polls JSON with no overlap, pauses in hidden tabs, backs off up to 4× after errors. Returns `{stop(), now()}` |
-| `CC.toast(text, tone='ok'\|'warn'\|'error', ms)` | toast in the polite live region (errors use role=alert). `ms=0` keeps it |
-| `CC.confirm({title, message, detail, ok, cancel, tone})` | `Promise<boolean>` from a modal `<dialog>` |
-| `CC.busy(button, on)` | sets or clears the loading state |
-| `CC.lightbox(src, caption, list)` | opens the lightbox (src must be a local path) |
-| `CC.copy(text)` | copies to the clipboard and toasts the result |
-| `CC.shortcut(keys, label, handler, {group})` | registers a shortcut (`"j"`, `"?"`, `"/"`, chord `"g r"`). Returns an unregister function. Ignored while typing, with Ctrl/Cmd/Alt, and while a dialog is open |
-| `CC.shortcuts()`, `CC.openHelp()` | the registry; the help dialog (also `?` and the round keyboard button in the bar) |
-| `CC.rows.next()`, `.prev()`, `.open()` | the `j`/`k`/`o` row cursor for `tbody[data-rows]` |
-| `CC.menu.open()`, `.close()`, `.toggle()` | the phone nav sheet |
-| `CC.relTime(root)`, `CC.formatAgo(date)` | refreshes `<time datetime>` text (every 30 s on its own) |
-| `CC.on(name, fn)`, `CC.emit(name, detail)` | events on `document` named `cc:<name>`. `CC.on('status', fn)` fires after each status poll; `CC.status` holds the latest |
-| `CC.statusPoll` | the status poller (`stop()`, `now()`) |
+| `CC.ready(fn)`, `CC.$(sel, root)`, `CC.$$(sel, root)` | DOM ready, one element, an array of them |
+| `CC.el(tag, attrs, ...children)` | an element; strings become text. `attrs`: `class`, `text`, `dataset`, `on: {click: fn}`. Throws on `on*` and on an `href`, `src` or `action` that is not a same-origin path |
+| `CC.icon(name, cls)`, `CC.badge(kind, label, {href, tip, size, class})`, `CC.KIND` | the same markup as the macros; `tip` may be lines (title first) |
+| `CC.tooltip.show(anchor, content, {kind})`, `.hide()`, `.anchor` | the one tooltip. `anchor`: an element or `{x, y}`; `content`: a string, a node or lines |
+| `CC.getJSON(path)`, `CC.post(path, data, {submitter, accept})` | same-origin fetch; rejects with `err.status` (and `err.detail`) |
+| `CC.poll(pathOrFn, ms, onData, {immediate, onError})` | no overlap, pauses in hidden tabs, backs off after errors. Returns `{stop(), now()}` |
+| `CC.toast(text, tone, ms)` | `ok`, `warn` or `error`; `ms=0` keeps it |
+| `CC.confirm({title, message, detail, ok, cancel, tone})` | a `Promise<boolean>` from a modal dialog |
+| `CC.busy(button, on)`, `CC.copy(text)`, `CC.lightbox(src, caption, list)` | loading state, clipboard with a toast, lightbox |
+| `CC.shortcut(keys, label, handler, {group})`, `CC.shortcuts()`, `CC.openHelp()` | `"j"`, `"?"` or a chord `"g r"`; off while typing and while a dialog is open. Returns an unregister function |
+| `CC.rows.next()`, `.prev()`, `.open()`; `CC.menu.open()`, `.close()`, `.toggle()` | the row cursor; the phone menu sheet |
+| `CC.canvasDPR(canvas, w, h, maxDpr)`, `CC.observeSize(el, fn)`, `CC.loop(fn)` | a sharp canvas in CSS pixels, resize events, an animation loop with `start() stop() running()` |
+| `CC.reducedMotion()`, `CC.onMotionChange(fn)`, `CC.token(name)` | the motion preference and its changes; a token's value |
+| `CC.compact(n)`, `CC.fmtInt(n)`, `CC.relTime(root)`, `CC.formatAgo(date)`, `CC.data(id)`, `CC.isLocalPath(u)` | formatting, JSON from a data block, the link check |
+| `CC.on(name, fn)`, `CC.emit(name, detail)`, `CC.status`, `CC.statusPoll` | `cc:<name>` events on `document`; `status` fires after each poll |
 
-Declarative hooks (no page JS needed):
-
-| Attribute | Effect |
+| Attribute | Effect, without page JS |
 |---|---|
-| `data-tip="text"` (+ `data-tip-sub`, `data-tip-kind`) | pill tooltip on hover and keyboard focus |
-| `data-shortcut="c"` on a button, link or input | the key clicks it, or focuses an input; listed in `?` help, labelled by `data-shortcut-label`, `aria-label` or the text |
-| `data-confirm` and friends on a submit button or form | confirm dialog |
-| `tbody[data-rows]` with `tr[data-href]` | `j`/`k`/`o` row navigation |
-| `a[data-lightbox][data-caption]` | lightbox |
-| `[data-copy="text"]` or `[data-copy-target="#id"]` | copy button (add `class="js-only" hidden`) |
-| `.js-only[hidden]` | revealed by app.js |
-| `nav.tabs[data-tabs]` with `#` links | in-page tabs |
-| `data-search` on an input | the field `/` focuses (before the bar's search pill) |
-| `form[data-no-busy]` | no automatic loading state |
+| `data-tip` (with `data-tip-sub`, `data-tip-kind`) | tooltip on hover and keyboard focus |
+| `data-shortcut` (with `data-shortcut-label`) | the key clicks the control or focuses the field; listed in the `?` help |
+| `data-confirm` (with `-ok`, `-detail`, `-title`, `-tone`) | confirm dialog on a submit button or form |
+| `tbody[data-rows]` with `tr[data-href]` | `j`, `k`, `o` |
+| `a[data-lightbox][data-caption]`, `data-copy`, `data-copy-target` | lightbox, copy |
+| `nav.tabs[data-tabs]`, `.js-only[hidden]`, `data-search`, `form[data-no-busy]` | in-page tabs, revealed by JS, the field `/` focuses, no loading state |
 
-Global shortcuts: `?` help, `/` search, `g o` overview, `g r` review, `g d` domains, `g p` reports, `g b`
-blocklist, `g t` takedowns, `g a` AI, Esc closes the More menu, the phone sheet and tooltips. Suggested page keys:
-on a domain page `c` confirm phishing, `f` false positive, `b` benign, `n` note field, `[`/`]` previous/next
-domain in the queue; on lists `j`/`k`/`o`.
-
-### Drawing a canvas visual (pattern)
-```js
-CC.ready(function () {
-  var stage = CC.$('.hero-stage'), canvas = CC.$('canvas', stage);
-  if (!canvas.getContext) { return; }                // the server-rendered fallback stays
-  // fetch the payload from a JSON route named in data-src (test_it_web allows no <script> without src,
-  // not even type="application/json", so CC.data() is for pages outside that test only)
-  CC.getJSON(stage.dataset.src).then(function (data) { /* build offscreen layers, then draw() */ });
-  var teal = CC.token('--teal');
-  function draw() {
-    var c = CC.canvasDPR(canvas);                      // c.ctx in CSS pixels, c.w x c.h
-    c.ctx.clearRect(0, 0, c.w, c.h);
-    // ... radial gradients for the glow, one fillRect/arc per dot; keep it to a few thousand dots on a phone
-  }
-  CC.observeSize(stage, draw);
-  canvas.addEventListener('pointermove', function (e) {
-    // hit-test, then CC.tooltip.show({x: e.clientX, y: e.clientY}, [host, brand + ', ' + verdict], {kind: 'danger'})
-  });
-  canvas.addEventListener('pointerleave', function () { CC.tooltip.hide(); });
-});
-```
-Hosts and brands in the payload are attacker-controlled: they reach the page only through `textContent`
-(`CC.tooltip`, `CC.el`), never as markup, and links are built from numeric ids (`'/domain/' + Number(id)`).
+Global keys: `?` help, `/` search, the `g` chords, Esc. Use `j k o` on lists and `c f b n [ ]` on a domain.
 
 ## Pages
 
+Every page opens with `ui.page_head`, then the row of numbers it is about, then panels. Here is what each page is for and
+the contracts other code relies on.
+
 ### Overview (`/`, pages_live.py, overview.html/css/js)
-- **Windows**: `?window=6h|24h|7d` (default 24h; unknown values fall back to 24h). The window ends at the next
-  bucket boundary so buckets line up with the clock. Terrain columns are 3, 5 or 30 minutes; pipeline buckets
-  15 minutes, an hour or 6 hours (6h, 24h, 7d).
-- **Threat terrain** (`.hero-stage`, `#terrain-canvas`): x = time over the window, y = domain-name score 40..100.
-  Brightness is a Gaussian-smoothed density of stored hits (`smooth()`, absolute scale `1 - exp(-d / 2.5)` so one
-  hit always shows) over a faint base that follows certificates a minute; colour runs teal → amber → red by score
-  band. Payload: `GET /api/live/terrain?window=` (no-store, cached 20 s per window; levels are encoded one
-  character a cell). Pinned glass badges for notable domains (AI phishing, live, confirmed, taken down) come from
-  the same payload, at most 12 on desktop and 6 on phones, kept clear of the band labels. The floating button row
-  holds the window chip (a link, so it works without JS), the layer toggles, the tier filter, pause (`p`) and a
-  list link. Without JS an SVG fallback (`terrain_svg()`) shows the same field more coarsely with linked marks.
-  Animation stops under reduced motion, in hidden tabs and off screen.
-- **Left column**: certificates and hits, "Hits intensity" (`ui.sparkline` bars, hits per 10 minutes) and
-  "High-tier peaks" (peaks, per hour). **Right column**: the window segmented control and three `ui.gauge` rings
-  (AI spend today / daily cap, live phishing / judged pages, open review / open + decided in 7 days).
-- **Pipeline by stage**: `ui.dot_grid` with rows Seen in CT, Scored, Page live, AI judged, Confirmed, Reported,
-  Taken down and one column per pipeline bucket; payload `GET /api/live/pipeline?window=` from
-  `domain_events`. A "Show … as a table" details block has the same numbers with `/live/list?hour=` links.
-- **Domains by AI verdict**: four `ui.tile`s (Phishing, Suspicious, Benign or parked, Not judged) linking to
-  `/live/list?verdict=phishing|suspicious|cleared|unjudged&tier=flagged&window=`, plus one SVG bar with the split.
-- **Live hits** (ids `feed`, `feed-state`, `feed-pause`, `feed-filter`, `data-src="/api/recent"`) beside "Hits by
-  brand". Side by side the feed takes the brand panel's height and scrolls inside it.
-- Polling: terrain 60 s, summary 30 s, feed 10 s; one pause switch stops all three.
 
-### Review, domain and domains (app.py, `_row.html`, triage.css/js)
-- `_row.html` macros: `score_ring(value, tone, title)` (small gauge ring in a queue row), `exact_name(name)`
-  (the "Exact spelling" monospace chip for rn/m and l/1 look-alikes), `lifecycle(d, ev)` (an `<ol>` of Seen in CT,
-  Page fetched, Page live, AI judged, Decided, Reported, Taken down; steps that happened glow and show when),
-  plus `queue_row`, `evidence_pane`, `ai_block`, `score_block`, `shots_block`, `why_block`, `blocklist_block`,
-  `hostnames_block`.
-- Decision buttons: `btn--confirm` (red-tinted glass), `btn--fp`, `btn--benign`, `btn--reopen` (plain glass with a
-  small CSS shape before the label); `btn--danger` still works.
-- `/domains` adds `by_status` (counts per decision under the other filters) and `status_links` (each tile's link;
-  the active tile's link clears the filter) to the context.
+Routes: `/`, `/live/list`, `/api/live/summary`, `/api/live/terrain?window=`, `/api/live/pipeline?window=`,
+`/api/live/minute?at=`, `/api/recent?after_id=`. pages_live replaces app.py's `/` in place; app.py's own handler still
+renders the template with only `stats` and `rows`, which gives three tiles and the feed.
 
-### Reports and operations (`ops_macros.html`, ops.css, reports.css)
-- `ops.tile(label, value, icon, total=None, tone=None, hint=None, href=None, id=None)`: a category tile that keeps
-  `ui.kpi`'s markup start (`<div class="n">V</div><div class="l">L</div>`); the icon and "/ total" are placed by
-  ops.css. `ops.tiles(label)` is the container. `ops.ring(value, total, label, tone, size)` is `ui.gauge`'s ring
-  alone. The reports pages load ops.css before reports.css.
-- AI page: "Last 24 hours" from `ai_calls` (`pages_ai.HOURLY_SQL`, `hourly_view()`): calls per hour, spend per
-  hour and a dot grid with one row per purpose, refusals and failures marked.
+**Windows**: `?window=6h|24h|7d`, default 24h; unknown values fall back to it. The window ends at the next bucket
+boundary, so buckets follow the clock: terrain columns of 3, 5 or 30 minutes, pipeline buckets of 15 minutes, an hour or
+6 hours.
 
-## Motion
+Top to bottom: the head (certificate rate `#s-certs`, the window, "Open the review queue"), five number tiles, the
+terrain beside hits by brand, the pipeline beside AI verdicts, the live feed. Under 1000 px it is one column.
 
-Animate only in response to an action (a dialog opening, a toast, a button's spinner, a status value changing,
-the More caret), rows appended to the live feed, and the live indicator's pulse. `prefers-reduced-motion` turns
-all of it off. Canvas glow animation must check `CC.reducedMotion()`.
+| Tile id | Counts | Note beside it | Links to |
+|---|---|---|---|
+| `s-hits` | hits in the window | review tier ones | `/live/list?window=` |
+| `k-high` | high tier hits in the window | the busiest bucket | `/live/list?tier=high&window=` |
+| `k-queue` | open in the queue now; the orange dot while high tier waits | high tier ones | `/review` |
+| `k-live` | pages up now that the AI calls phishing | pages judged, all time | `/live/list?show=live-phishing` |
+| `k-reports` | reports waiting for you | failed ones | `/reports` |
+
+overview.js finds a tile by these ids and writes its value and its `.kcard-note`, so keep ids, classes and wording in
+step with the template (`tests/test_ui_overview.py` compares them).
+
+**Threat terrain** (`#terrain[data-terrain]` with `data-src`, `data-busiest`, `data-window-label`) is the one large
+visual of the dashboard. Time runs left to right, the domain-name score from 40 at the bottom to 100 at the top.
+
+- *Data*: `GET /api/live/terrain?window=` (`no-store`, cached 20 s a window). `levels` is 31 rows of one character a
+  column (`0` to `z`): a Gaussian-smoothed density of stored hits on an absolute scale, `1 - exp(-d / 2.5)`, so one hit
+  always shows and a busy hour never hides a quiet one. With it come `cells` (exact counts), `cpm` (certificates a
+  minute), `buckets`, `marks` (notable domains), `now_col`, `review_at` and `high_at`.
+- *Drawing* (overview.js): a grid of small dots, about 3.6 px apart (3.8 on a narrower stage, 4.2 on phones), in
+  whole device pixels so the columns are even. A faint grey
+  field follows the certificate rate. Where hits cluster the dots grow and darken: greys for watch, up to ink for
+  review, and **only the high tier, the crest, is orange**, with a soft haze that breathes slowly. Dotted grey lines
+  mark the bands, with the chips "High 75+" and "Review 60+"; a dashed orange line marks now. The dot colours are RGB
+  triples at the top of the terrain code: keep them in step with the tokens.
+- *Pins*: notable domains as badges, at most 12 (8 on small or touch screens, 6 on phones), kept apart and off the chips. A pin
+  that has to move stays inside its own tier's band.
+- *Reading it*: hover reads out the hits and certificates there; a click on a past column with hits opens
+  `/live/list?hour=`. The floating row has the window (a link), the layers (`[data-layer=hits|certs|marks]`), the tier
+  filter (`#tf-tier`), pause (`#tf-pause`, `p`) and the list. Phones leave out the two dot layers and put the row under
+  the dots.
+- *Fallback*: without JS or a canvas, `#terrain-svg` (from `terrain_svg()`) shows the same field, coarser, with linked
+  marks. The canvas stays `hidden` until data arrives; `.is-live` on the stage then hides the SVG.
+- *Motion*: the haze stops under reduced motion, in hidden tabs and off screen.
+
+**Hits by brand** (`#p-brands`): the top 10 with high, review and all hits, each linking to `/live/list?brand=&window=`.
+
+**Pipeline by stage** (`#pipeline`): a `ui.dot_grid` of seven stages from `domain_events`, and the same numbers as a
+table under it. One orange ring at most: the bucket in which the AI found the most phishing. Every dot's title has its
+counts.
+
+**AI verdicts** (`#verdicts`): review and high tier hits as one split bar and four rows (`#t-phishing`,
+`#t-suspicious`, `#t-cleared`, `#t-unjudged`). `#ov-ai-state` says when AI is off or the cap is reached.
+
+**Live hits** (`#live-hits`): `#feed[data-max-id][data-src]` with `li.fl.fl--<tier>[data-id][data-tier][data-t]`.
+`feed_line()` in the template and `feedLine()` in overview.js write the same markup. Every tier, newest first, 200 lines
+at most; the tier filter is kept in `localStorage`.
+
+**Scores** are always "name score / combined": the name score muted (`.sc-name`), then the combined one after a slash
+(`.sc-final`), with a hidden "combined" for screen readers and a column head that says so. "62 / 70" is not a fraction,
+so a card, which has no column head, writes "70 name 62" instead (overview.css).
+
+**Polling**: terrain 60 s (with its two tiles), summary 30 s, feed 10 s; `p` or the pause button stops all three. A
+number that changes shows orange for a moment.
+
+**`/live/list`** (`LIST_TEMPLATE` in pages_live.py) is the list behind every number:
+`show=live-phishing|confirmed-week|taken-down`, `tier=high|review|watch|flagged`, `verdict=` (a verdict, `none`,
+`cleared` or `unjudged`), `brand=`, `window=6h|24h|7d|30d`, `at=` (a minute), `hour=`. Unknown values are ignored. At
+most 300 rows. Under 900 px each row is a card of two or three lines that opens the domain wherever it is pressed.
+
+### Review queue (`/review`, app.py, review.html, `_row.html`, triage.css/js)
+
+Deciding on the open domains of the review and high tiers, one after the other: the queue on the left, the case (what is
+known of the selected domain) and the decision on the right.
+
+Routes: `/review?tier=&brand=&live=&ai=&sort=&id=` (unknown values are ignored, at most 300 rows),
+`GET /review/evidence/<id>` (the case alone, `no-store`, the same markup as on the page) and
+POST `/domain/<id>/status` (`status`, `note`). `sort` is `priority` (high tier first, then the score), `score` or
+`newest`. `id` selects a domain, also one that is not in the queue.
+
+**Head**: the number of open domains, then three quick filters with their counts: High tier, Live pages, AI phishing.
+Each switches on and off by itself and keeps the other filters; one that is on is a white segment with a cross. All
+filters and the order are in a sheet under the Filters button. The button names what is set beyond the quick filters
+("Filters: review tier, anz, newest first"), so nothing narrows or reorders the queue unseen. Under 600 px it shows how
+many instead. "Clear" is there only while something is set.
+
+**Queue**: two lines a row (`queue_row`). First the hostname, with the part before the registered domain in grey
+(`host_name`). Then the brand and the age, the AI verdict (or the page state when there is none) and the score. The
+tooltip and hidden text say all of it: tier, page, verdict, how sure the AI is, which score.
+In the default order "High tier" and "Review tier" are headings over their domains. In another order a high tier row
+has a small orange mark instead. Under a tier filter there is neither.
+
+**Case** (`evidence_pane`), top to bottom:
+
+| Part | Says |
+|---|---|
+| name | the hostname in monospace, its registered domain in bold, a copy button for the registered domain, "and 4 more". "Displayed as" for an international name. "Seen as" for a hostname that is not under the registered domain; the title is then the registered domain alone |
+| sentence | the AI verdict and how sure it is, what the page asks for and how we know (form, AI or both), the brand it imitates. Under it the AI's explanation, or what is missing and why |
+| picture | the newest screenshot, its page title, age and final URL in full, as text. The mobile one beside or under it |
+| facts | Score (`combined` or `name only`), Tier, Page, Brand, First seen, Blocklist, and "If confirmed": what the blocklist would list, in the order of `blocklist.skip_reason` |
+| lines that open | "Why it scored 95" (`name 81, page and AI +14`), "Hostnames seen" (`2, in 5 sightings`), "AI name triage". The result stands on the line, the detail opens, one at a time |
+| decision | a note, False positive, Benign / parked, and Confirm phishing, the one ink button, which asks first |
+
+- Without a screenshot there is no empty box: what the name scored for stands in its place, open.
+- Page is `live`, `down`, `no DNS` or `blocked` once the fetcher has an answer. A page that was live and whose name is
+  gone since is `does not resolve, was live before`; one taken down while its name still resolves is `taken down, was
+  live before`. Without an answer it says what is known:
+  `not looked up yet`, `lookup failed`, `does not resolve`, `not visited yet`, `fetch failed` or `loaded`. It never says
+  "not checked".
+- A decided domain says who decided what and when, above the note. It offers Reopen and the other decisions, and the
+  marks in its case are ink, not orange.
+- An official domain cannot be confirmed: the button is disabled and a line says why. The server refuses it too.
+
+**Layout**: from 900 px the head, the queue and the decision stay in place, the picture takes the height that is left,
+and an opened line lies over the case, so nothing moves. Under 900 px it is one column: the case, then the queue, with the
+decision fixed to the bottom edge.
+
+**Keys**: `j k [ ]` move, `c f b` decide, `n` goes to the note, `o` opens the domain page, `u` takes back the last
+decision for 12 seconds. Esc closes an open line or the filter sheet.
+
+**Without JS** a row opens `/domain/<id>`, the filters are a GET form and the decision is a POST form.
+
+triage.js fetches the case, sanitises it and swaps it in. It relies on these hooks (`tests/test_ui_triage.py` looks for
+each of them in the rendered page):
+
+| Hook | For |
+|---|---|
+| `[data-triage][data-total]`, `[data-pane]`, `#evidence[data-domain-id]` | the screen, the place of the case, the case |
+| `tbody[data-queue] > tr[data-id]`, `a.q-link[data-select][data-flags]` | the rows; the address of a row and the quick filters it counts in (`high live ai`) |
+| `[data-head-stats][data-high][data-live][data-ai]` with `.stat-val`, `[data-queue-count]`, `.page-count` | the counts, kept right after a decision |
+| `form[data-decision][data-domain]`, `button[name=status]`, `[data-note]`, `[data-ev-flash]`, `.decision-official` | the decision, its note, the message when it was not saved, the note on an official domain |
+| `details[data-fold]`, `details[data-filters]` | a line that stays open on the next domain; the filter sheet |
+| `.case-body--shot`, `.case-pic`, `.case-bar`, `img.shot` | measured to fit the picture: `--r1 --r2 --bar --pic-w` go to triage.css |
+
+### The other pages
+
+| Page | For | Contracts |
+|---|---|---|
+| `/domain/<id>` (app.py, domain.html, triage.*) | everything known about one domain, and the same decision | the same POST; blocklist exclude and include; keys through `data-shortcut`; `[` and `]` step through the queue |
+| `/domains` (app.py, domains.html, triage.*) | searching and sorting every stored domain | query `q tier status brand page sort dir`, 200 a page. "Open" counts every tier, so it is larger than the review queue |
+| `/reports`, `/reports/<id>` (pages_reports.py, reports_*.html, reports.*) | sending the abuse reports: what needs you first, then sending, sent, closed and setup. One closed strip per draft and per domain with forms; lists fold after 20 rows; a JS-only filter. On a report `a` is always the next step's button: for a site already taken down that is Close report, and the draft or form below stays usable | POST `/reports/create/<domain_id>` and `/reports/<id>/save`, `approve`, `sent`, `reject`, `retry` (a hidden `back` returns to the detail page); tabs by `#id`; `#r<id>` opens an item |
+| `/blocklist` (pages_blocklist.py, blocklist_index.html) | what the files list and why, and taking a name out | GET `/blocklist/files/<name>`; POST `/blocklist/rebuild`, `/blocklist/<id>/exclude` (`note`), `/blocklist/<id>/include` |
+| `/takedown` (pages_takedown.py, takedown_stats.html) | how fast registrars and hosts act, and what is still up | `scope=confirmed` or `tracked`, which matches `/live/list?show=taken-down` |
+| `/ai` (pages_ai.py, ai_overview.html) | spend against the caps, calls and failures | `limit`, 10 to 500 |
+| `/czds` (pages_czds.py, czds_index.html) | zone downloads and what they found first | GET only; setup steps lead until credentials are set |
+| `/bot` (pages_bot.py, bot_index.html) | approving chats, and what people forward | POST `/bot/chat/<id>/status` (`status` allowed, blocked or pending); setup steps lead until a token is set |
+
+The operations pages share ops.css and ops.js: `input[data-filter-for="<tbody id>"]` filters a table as you type
+(`[data-filter-problems]` keeps `tr[data-problem]`, `[data-filter-count]` says how many show), and `[data-copy-path]`
+copies a full address. A table with class `ops-short` shows its first ten rows; `ops.show_all(<tbody id>, n, "domains")`
+under it is a plain link to the tbody, so ops.css opens the rest through `:target` without JS, and ops.js opens and
+closes it in place. A filter always searches every row, and print shows every row the filter left.
+
+Wide tables turn into cards before they would scroll sideways: below 1024 px on the operations pages, below 1000 px on
+Reports and Domains, below 900 px on `/live/list`, below 600 px for any other `table--cards` (app.css).
+
+## Adding a page
+
+1. Write `cybercheck/web/pages_<name>.py` with `register(app, templates, nav)`: append `(path, label)` to `nav`, add the
+   routes, and list the module in `register_module_routes()` in app.py. Give the path a group, label, icon and chord in
+   `common.py`.
+2. The template extends `base.html`, imports `_ui.html`, opens with `ui.page_head` (the same icon as the nav) and uses
+   the macros before any new CSS. One ink button, one row of small numbers.
+3. New styles go in a page stylesheet and use tokens only: no raw hues, no second accent. New scripts use `CC` and work
+   on top of a page that is complete without them.
+4. Do the empty state, the error state and the phone layout (390 and 360 px) at the same time as the page.
+5. Test that it renders on an empty and on a seeded database, escapes hostile text, keeps the CSP and reads right without
+   JS. `tests/test_web.py` and `tests/test_ui_shell.py` pick up new templates and stylesheets on their own.
+
+### Drawing a canvas
+
+```js
+CC.ready(function () {
+  var stage = CC.$('.hero-stage'), canvas = CC.$('canvas', stage);
+  if (!canvas.getContext) { return; }                      // the server-rendered fallback stays
+  CC.getJSON(stage.dataset.src).then(function (data) {
+    CC.observeSize(stage, function () {
+      var c = CC.canvasDPR(canvas);                        // c.ctx in CSS pixels, c.w x c.h
+      c.ctx.clearRect(0, 0, c.w, c.h);
+      // draw data here
+    });
+  });
+});
+```
+
+Show a readout with `CC.tooltip.show({x: e.clientX, y: e.clientY}, [host, details], {kind: 'danger'})`. Hosts in the
+payload are attacker-controlled: they reach the page as text only, and links are built from numeric ids.
+
+## Accessibility
+
+- Text 4.5:1; outlines and marks that carry meaning on their own 3:1. `--accent` and `--faint` are never text.
+- One `<h1>` a page, landmarks, a `<label>` on every field, a 2 px ink `:focus-visible` ring everywhere.
+- Every chart states its numbers in its `aria-label`, or is `aria-hidden` because the text beside it does.
+- Live regions are polite (`#cc-toasts`, the feed's state); errors use `role="alert"`.
+- Usable from 360 px with no sideways page scroll. Under 900 px and on touch screens, controls are about 40 px tall
+  (buttons, icon buttons, fields, filter pills, nav links, panel links), and the search field uses 16 px text so iOS does
+  not zoom in.
+- Motion answers an action (a dialog, a toast, a changed number) or marks something live. `prefers-reduced-motion` turns
+  all CSS animation off; a canvas checks `CC.reducedMotion()` itself.

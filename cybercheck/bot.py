@@ -40,6 +40,7 @@ from publicsuffixlist import PublicSuffixList
 
 from . import db
 from .config import settings
+from .liveness import LIVE_COLS, is_live
 from .normalize import CONFUSABLES, clean_hostname, decode_idna
 from .scoring import Hit, Watchlist, default_watchlist
 from .store import store_hit
@@ -921,7 +922,7 @@ class Repo:
         if not registered:
             return {}
         rows = await (await self.conn.execute(
-            "SELECT id, registered_domain, brand_id, score, tier, status, reasons, ai_verdict, live_state, takedown_at, "
+            f"SELECT id, registered_domain, brand_id, score, tier, status, reasons, ai_verdict, {LIVE_COLS}, "
             "source, hostnames, reviewed_hostnames FROM domains WHERE registered_domain = ANY(%s::text[])",
             (registered,))).fetchall()
         return {r["registered_domain"]: r for r in rows}
@@ -1257,10 +1258,10 @@ class Bot:
             # registrable domain (site builders that aren't on the public suffix list), so judge it on its own.
             return self._own_check(f, hit, did)
         notes = []
-        if row.get("takedown_at"):
-            notes.append("It appears to have been taken down, but copies often pop up elsewhere.")
-        elif row.get("live_state") == "live":
+        if is_live(row):
             notes.append("It was online when we last checked.")
+        elif row.get("takedown_at"):
+            notes.append("It appears to have been taken down, but copies often pop up elsewhere.")
         row_brand = self._brand_name(row.get("brand_id"))
         if status == "confirmed":
             return Check(f, "confirmed", brand=row_brand or (hit.brand_name if hit else None), notes=notes,

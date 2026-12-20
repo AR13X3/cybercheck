@@ -704,7 +704,7 @@ def test_ai_page_renders_and_escapes(monkeypatch):
     monkeypatch.setattr(pages_ai.db, "pool", fake_pool)
     r = TestClient(webapp.app, base_url="http://127.0.0.1:8430").get("/ai")   # an allowed dashboard Host
     assert r.status_code == 200
-    assert "AI checks and spend" in r.text and "$0.80" in r.text and "$1.60" in r.text
+    assert "<h1>AI usage" in r.text and "$0.80" in r.text and "$1.60" in r.text
     assert "<script>alert(1)</script>" not in r.text and "&lt;script&gt;" in r.text
     assert 'href="/ai"' in r.text and "commbank-verify.top" in r.text
 

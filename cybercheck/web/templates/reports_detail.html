@@ -1,35 +1,43 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
-{% from "reports_macros.html" import status_pill, kind_label, via_label, domain_link, auto_pill, email_form,
-   manual_body, reject_form, row_actions, step_icon %}
+{% from "reports_macros.html" import status_pill, kind_label, via_label, domain_link, email_form,
+   manual_body, reject_form, row_actions %}
 {% block title %}CyberCheck · Report {{ r.id }}{% endblock %}
 {% block page_id %}report{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ asset('ops.css') }}"><link rel="stylesheet" href="{{ asset('reports.css') }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('reports.css') }}">{% endblock %}
 {% block flash %}{% if message %}{{ ui.flash(message, message_tone) }}{% endif %}{% endblock %}
 {% block body %}
+{#- One report: where it stands and the one next step (the ink button), the draft or web form to work on beside
+    the evidence it states, what happened to it, raw data last. -#}
 {%- set step = r.step -%}
 {%- set editing = r.kind == 'email' and r.status in ('pending_review', 'failed') -%}
 {%- set filing = r.kind == 'manual' and r.status == 'pending_review' -%}
+{%- set history_left = not editing and not filing and r.kind != 'email' -%}
 {%- set ev = evidence -%}
+{%- set KIND_TITLE = {"api": "API report", "email": "Email report", "manual": "Web form report"} -%}
 
-{{ ui.page_head(r.label, back="/reports", back_label="reports") }}
-<p class="rq-meta">
-  {{ status_pill(r.status) }}
-  <span class="rq-meta-item">{{ kind_label(r.kind) }} report for {{ domain_link(r) }}</span>
-  {{ auto_pill(r) }}
-  <span class="rq-meta-item muted">created {{ ui.ago(r.created_at) }}</span>
-</p>
+{{ ui.page_head(r.label, sub=KIND_TITLE.get(r.kind, "Report") ~ " for " ~ r.registered_domain, icon="send", back="/reports", back_label="reports") }}
 
 {#- Enter in a draft field must not trigger the next-step button (which comes first in the page): the
     form's default button is this disabled one. -#}
 {% if editing %}<button type="submit" form="draft-{{ r.id }}" disabled hidden aria-hidden="true" tabindex="-1">Enter does nothing here</button>{% endif %}
 
-<section class="rq-next rq-next--{{ step.tone }}" aria-labelledby="rq-next-k rq-next-h">
-  <span class="rq-next-badge" aria-hidden="true">{{ step_icon(step) }}</span>
+<section class="rq-next panel" aria-labelledby="rq-next-h">
   <div class="rq-next-text">
-    <p class="rq-next-kicker" id="rq-next-k">Next step</p>
-    <h2 class="rq-next-title" id="rq-next-h">{{ step.title }}</h2>
+    <p class="rq-status">{{ status_pill(r.status) }}
+      <span class="rq-status-item">created {{ ui.ago(r.created_at) }}{% if r.payload.created_by %} by {{ r.payload.created_by }}{% endif %}</span>
+      {%- if r.reviewed_by and r.status != 'pending_review' %}<span class="rq-status-item">reviewed by {{ r.reviewed_by }}</span>{% endif %}
+      {%- if r.sent_at %}<span class="rq-status-item">sent {{ ui.ago(r.sent_at) }}{% if r.sent_via %} {{ 'by hand' if r.sent_via == 'manual' else 'via ' ~ via_label(r.sent_via) }}{% endif %}</span>{% endif %}
+      {% if r.auto %}{{ ui.pill("automatic (no reviewer)", "amber", "▲") }}{% endif %}
+    </p>
+    <h2 class="rq-next-title" id="rq-next-h">{% if step.action %}<span class="rq-next-k">Next step</span> {% endif %}{{ step.title }}</h2>
     <p>{{ step.text }}</p>
+    {%- if r.takedown_at and r.status in ('pending_review', 'failed') %}
+    <p class="rq-next-note">The site was already taken down {{ ui.ago(r.takedown_at) }}
+      {%- if step.action == 'reject' and editing %}. To send it anyway, use the draft below.
+      {%- elif step.action == 'reject' and filing %}. To file it anyway, use the web form below.
+      {%- else %}, so this report may not be needed any more.{% endif %}</p>
+    {%- endif %}
   </div>
   <div class="rq-next-actions btn-row">
     {%- if step.action == 'approve' and editing %}
@@ -53,102 +61,125 @@
     {%- elif step.action == 'domain' %}
     {{ ui.link_button("Open the domain page", "/domain/" ~ r.domain_id, kind="primary", shortcut="a") }}
     {%- elif step.action == 'reject' and (editing or filing) %}
-    <button type="submit" form="reject-{{ r.id }}" class="btn btn--primary" data-shortcut="a" aria-keyshortcuts="a" {{ ui.confirm_attrs("Reject this report?", "Reject", "danger", "It will not be sent, and CyberCheck will not create it again for this domain.") }}>Reject<kbd class="btn-kbd" aria-hidden="true">a</kbd></button>
+    {#- Closing is the step (the domain is closed, or the site is gone): it submits the draft panel's own reject
+        form (same POST, same note field, prefilled with step.reason). Not ink: it is never created again. -#}
+    <button type="submit" form="reject-{{ r.id }}" class="btn btn--danger" data-shortcut="a" aria-keyshortcuts="a" {{ ui.confirm_attrs("Close this report?", "Close report", "danger", "It will not be sent, and CyberCheck will not create it again for this domain.") }}>Close report<kbd class="btn-kbd" aria-hidden="true">a</kbd></button>
     {%- endif %}
-    {%- if not editing and not filing %}{{ row_actions(r, back="detail", small=False) }}{% endif %}
+    {%- if not editing and not filing %}{{ row_actions(r, back="detail", small=False, retry=(step.action != 'retry')) }}{% endif %}
   </div>
 </section>
 
+{#- The record and what happened. The error is left out where the next step above already says it. -#}
+{% set history_panel %}
+{% call ui.panel("History", class_="rq-history") %}
+  <dl class="rq-kv rq-record">
+    <div><dt>Channel</dt><dd>{{ r.channel }} <span class="muted">{{ kind_label(r.kind) }}</span></dd></div>
+    {% if r.external_id or r.netcraft %}<div><dt>Reference</dt><dd>{{ r.external_id or '-' }}{% if r.netcraft %} <span class="muted">{{ r.netcraft }}</span>{% endif %}</dd></div>{% endif %}
+    <div><dt>Attempts</dt><dd>{{ r.attempts }}{% if r.next_attempt_at and r.status == 'approved' %} <span class="muted">next {{ r.next_try }}, {{ r.next_attempt_at | utc }}</span>{% endif %}</dd></div>
+    {% if r.error and r.status != "rejected" and r.error[:60] not in step.text %}<div><dt>Note</dt><dd>{{ r.error }}</dd></div>{% endif %}
+  </dl>
+  <ol class="rq-timeline">
+    {% for e in history %}
+    <li class="rq-tl rq-tl--{{ e.tone }}">
+      <p class="rq-tl-title">{{ e.title }}
+        {%- if e.result == 'ok' %} {{ ui.pill("ok", "green", "✓") }}{% elif e.result == 'failed' %} {{ ui.pill("failed", "red", "■") }}{% elif e.result %} {{ ui.pill(e.result, "teal", "●") }}{% endif %}
+        {%- if e.detail %} <span class="rq-tl-detail">{{ e.detail }}</span>{% endif %}</p>
+      {% if e.at %}<p class="rq-tl-when">{{ ui.ago(e.at) }}, {{ e.at | utc }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+{% endcall %}
+{% endset %}
+
+{#- Two columns on a wide screen: the work and its raw data on the left, the evidence and the history on the
+    right (the history moves left where there is no text to work on, so the columns end near each other). One
+    column: the draft, then the evidence it states, then the history and the raw data (reports.css reorders the
+    panels; the source order is the wide one). -#}
+<div class="rq-detail-wrap">
 <div class="grid-aside rq-detail">
   <div class="rq-main">
     {% if editing %}
-    {% call ui.panel("Draft", sub="edit it, then use the next step above") %}
+    {% call ui.panel("Draft", sub="edit it only if you still want to send it" if step.reason else none, class_="rq-draft-panel") %}
       {{ email_form(r, cfg, back="detail", external_primary=True, soft_max=mailto_soft_max, rows=18) }}
       <div class="rq-item-foot">{{ reject_form(r, "detail", "Reject draft") }}</div>
     {% endcall %}
     {% elif filing %}
-    {% call ui.panel("Web form", sub="paste each field in order") %}
+    {% call ui.panel("Web form", class_="rq-draft-panel") %}
       <div id="r{{ r.id }}">{{ manual_body(r, back="detail", external_primary=(step.action == 'done')) }}</div>
+      <div class="rq-item-foot">{{ reject_form(r, "detail", "Not applicable") }}</div>
     {% endcall %}
     {% elif r.kind == 'email' %}
-    {% call ui.panel("Email") %}
-      {% call ui.kv() %}
-        {% call ui.kv_item("To") %}<span class="dom">{{ r.to or '-' }}</span>{% endcall %}
-        {% call ui.kv_item("Subject") %}{{ r.subject or '-' }}{% endcall %}
-      {% endcall %}
+    {% call ui.panel("Email", sub="as it was " ~ ("sent" if r.status == 'sent' else "last saved"), class_="rq-draft-panel") %}
+      <dl class="rq-kv rq-mailhead">
+        <div><dt>To</dt><dd>{{ r.to or '-' }}</dd></div>
+        <div><dt>Subject</dt><dd>{{ r.subject or '-' }}</dd></div>
+      </dl>
       {% if r.to_warning %}<div class="warn">{{ r.to_warning }}</div>{% endif %}
-      <pre class="rq-pre">{{ r.body }}</pre>
+      <pre class="rq-pre rq-pre--body">{{ r.body }}</pre>
     {% endcall %}
     {% elif r.kind == 'manual' %}
-    {% call ui.panel("Web form") %}
+    {% call ui.panel("Web form", sub="the fields as prepared", class_="rq-draft-panel") %}
+      {% if r.form_url %}<p class="rq-official-line"><span class="muted">Official form</span> {{ ui.url_text(r.form_url) }}</p>{% endif %}
       {% for f in r.fields %}<h3 class="rq-field-h">{{ f.label }}</h3><pre class="rq-pre">{{ f.value }}</pre>{% endfor %}
-      {% if r.form_url %}<p class="rq-official"><span class="rq-official-label">Official form</span> <span class="url">{{ r.form_url }}</span></p>{% endif %}
+    {% endcall %}
+    {% else %}
+    {% call ui.panel("What is sent", class_="rq-draft-panel") %}
+      <p class="rq-api-note">This channel is automated: the worker sends it the reported URLs and the brand. There is no text to edit; the evidence on this page is what it states.</p>
     {% endcall %}
     {% endif %}
 
-    {% if template_body and template_body != r.body %}
-    <details class="rq-more panel"><summary class="panel-head"><span class="panel-title">Template text (before AI or edits)</span></summary><pre class="rq-pre">{{ template_body }}</pre></details>
-    {% endif %}
-    {% if ai_body %}
-    <details class="rq-more panel"><summary class="panel-head"><span class="panel-title">AI draft as returned (before CyberCheck added the disclosure and signature)</span></summary><pre class="rq-pre">{{ ai_body }}</pre></details>
-    {% endif %}
+    {% if history_left %}{{ history_panel }}{% endif %}
+    {% call ui.panel("Source text and raw data", class_="rq-raw") %}
+      {% if template_body and template_body != r.body %}
+      <details class="rq-disclose"><summary><span>Template text <span class="muted">before AI or edits</span></span>{{ ui.icon("chevron-down", "rq-chev") }}</summary><pre class="rq-pre">{{ template_body }}</pre></details>
+      {% endif %}
+      {% if ai_body %}
+      <details class="rq-disclose"><summary><span>AI draft as returned <span class="muted">before CyberCheck added the disclosure and signature</span></span>{{ ui.icon("chevron-down", "rq-chev") }}</summary><pre class="rq-pre">{{ ai_body }}</pre></details>
+      {% endif %}
+      {% if attempts %}
+      <details class="rq-disclose"><summary><span>Delivery attempts <span class="muted">{{ attempts | length }}, newest first</span></span>{{ ui.icon("chevron-down", "rq-chev") }}</summary>
+        {% call ui.table(["When", "Via", "Result", ("HTTP", "num"), "Error", "Response"], label="Delivery attempts") %}
+          {% for a in attempts %}
+          <tr><td class="nowrap">{{ a.at | utc('%Y-%m-%d %H:%M:%S') }}</td><td>{{ via_label(a.via) }}</td>
+              <td>{% if a.ok %}{{ ui.pill("ok", "green", "✓") }}{% elif a.ok is sameas false %}{{ ui.pill("failed", "red", "■") }}{% else %}{{ ui.pill("in flight", "teal", "●") }}{% endif %}</td>
+              <td class="num">{{ a.http_status or '' }}</td><td class="muted">{{ a.error or '' }}</td>
+              <td class="muted rq-resp">{{ a.response | tojson | truncate(400) }}</td></tr>
+          {% endfor %}
+        {% endcall %}
+      </details>
+      {% endif %}
+      <details class="rq-disclose"><summary><span>Channel response</span>{{ ui.icon("chevron-down", "rq-chev") }}</summary><pre class="rq-pre">{{ r.response | tojson(indent=2) if r.response else '-' }}</pre></details>
+      <details class="rq-disclose"><summary><span>Stored data <span class="muted">the report's payload, without the body</span></span>{{ ui.icon("chevron-down", "rq-chev") }}</summary><pre class="rq-pre">{{ payload | tojson(indent=2) }}</pre></details>
+    {% endcall %}
   </div>
 
   <div class="rq-aside">
-    {% call ui.panel("Evidence", sub="what this report states", more_href="/domain/" ~ r.domain_id, more_label="Domain page") %}
-      {% call ui.kv() %}
-        {% call ui.kv_item("Domain") %}{{ domain_link(r) }}{% endcall %}
-        {% call ui.kv_item("Decision") %}{{ ui.status_pill(r.domain_status) }}{% endcall %}
-        {% call ui.kv_item("Combined score") %}{{ r.final_score if r.final_score is not none else '-' }}{% endcall %}
-        {% call ui.kv_item("AI verdict") %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endcall %}
-        {% call ui.kv_item("Site") %}{% if r.takedown_at %}{{ ui.pill("taken down", "teal", "✓") }} <span class="muted">{{ ui.ago(r.takedown_at) }}</span>{% else %}{{ ui.live_pill(r.live_state) }}{% endif %}{% endcall %}
-        {% if ev.brand %}{% call ui.kv_item("Brand") %}{{ ev.brand }}{% endcall %}{% endif %}
-        {% if ev.asks_for %}{% call ui.kv_item("Page asks for") %}{{ ev.asks_for | join(", ") }}{% if ev.form_posts_elsewhere %} <span class="tone-amber">(form posts to another site)</span>{% endif %}{% endcall %}{% endif %}
-        {% if ev.urls %}{% call ui.kv_item("Reported URLs") %}<ul class="rq-urls">{% for u in ev.urls %}<li>{{ ui.url_text(u) }}</li>{% endfor %}</ul>{% if ev.more_urls %}<span class="muted">and {{ ev.more_urls }} more</span>{% endif %}{% endcall %}{% endif %}
-        {% if ev.registrar %}{% call ui.kv_item("Registrar") %}{{ ev.registrar }}{% endcall %}{% endif %}
-        {% if ev.hosting or ev.ips %}{% call ui.kv_item("Hosting") %}{{ ev.hosting or '' }}{% if ev.ips %} <span class="muted">{{ ev.ips | join(", ") }}</span>{% endif %}{% endcall %}{% endif %}
-        {% if ev.page_seen %}{% call ui.kv_item("Snapshot") %}{{ ev.page_seen }}{% if ev.page_profile %} <span class="muted">{{ ev.page_profile }}</span>{% endif %}{% if ev.egress_country %} <span class="muted">from {{ ev.egress_country }}</span>{% endif %}{% endcall %}{% endif %}
-      {% endcall %}
+    {% call ui.panel("Evidence", more_href="/domain/" ~ r.domain_id, more_label="Domain page", class_="rq-evidence") %}
       {% if ev.page_id %}
-      <div class="rq-shot">
-        {{ ui.shot(ev.page_id, "Screenshot of the reported page", caption="Snapshot this report uses") }}
-        <p class="rq-shot-dl"><a href="{{ r.screenshot_url }}" download>Download as JPEG</a> <span class="hint">for forms and mail clients</span></p>
-      </div>
+      <div class="rq-shot">{{ ui.shot(ev.page_id, "Screenshot of the reported page") }}</div>
       {% endif %}
+      <dl class="rq-kv">
+        {% if ev.urls %}
+        <div><dt>Reported URL{{ 's' if ev.urls | length > 1 }}</dt><dd><ul class="rq-urls">{% for u in ev.urls %}<li>{{ ui.url_text(u) }}</li>{% endfor %}</ul>
+          {%- if ev.more_urls %}<span class="muted">and {{ ev.more_urls }} more</span>{% endif %}</dd></div>
+        {% endif %}
+        <div><dt>Domain</dt><dd>{{ domain_link(r) }}</dd></div>
+        <div><dt>Decision</dt><dd>{{ ui.status_pill(r.domain_status) }}</dd></div>
+        <div><dt>AI verdict</dt><dd>{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}</dd></div>
+        <div><dt>Combined score</dt><dd>{{ r.final_score if r.final_score is not none else '-' }}</dd></div>
+        <div><dt>Site</dt><dd>{% set state = r | current_state %}{% if r.takedown_at and state != 'live' %}{{ ui.pill("taken down", "green", "✓") }} <span class="muted">{{ ui.ago(r.takedown_at) }}</span>{% else %}{{ ui.live_pill(state) }}{% endif %}</dd></div>
+        {% if ev.brand %}<div><dt>Brand</dt><dd>{{ ev.brand }}</dd></div>{% endif %}
+        {% if ev.asks_for %}<div><dt>Page asks for</dt><dd>{{ ev.asks_for | join(", ") }}{% if ev.form_posts_elsewhere %} (the form posts to another site){% endif %}</dd></div>{% endif %}
+        {% if ev.registrar %}<div><dt>Registrar</dt><dd>{{ ev.registrar }}</dd></div>{% endif %}
+        {% if ev.hosting or ev.ips %}<div><dt>Hosting</dt><dd>{{ ev.hosting or '' }}{% for ip in ev.ips %} <span class="muted">{{ ip }}</span>{% endfor %}</dd></div>{% endif %}
+        {% if ev.page_seen %}<div><dt>Snapshot</dt><dd>{{ ev.page_seen }}{% if ev.page_profile or ev.egress_country %} <span class="muted">{{ ev.page_profile }}{% if ev.egress_country %} from {{ ev.egress_country }}{% endif %}</span>{% endif %}</dd></div>{% endif %}
+        {% if ev.page_id %}<div><dt>Screenshot</dt><dd><a href="{{ r.screenshot_url }}" download>Download as JPEG</a></dd></div>{% endif %}
+      </dl>
     {% endcall %}
 
-    {% call ui.panel("Record") %}
-      {% call ui.kv() %}
-        {% call ui.kv_item("Channel") %}<span class="dom">{{ r.channel }}</span> <span class="muted">{{ kind_label(r.kind) }}</span>{% if r.auto %} {{ ui.pill("automatic (no reviewer)", "amber", "▲") }}{% endif %}{% endcall %}
-        {% call ui.kv_item("Created") %}{{ ui.ago(r.created_at) }} <span class="muted">{{ r.created_at | utc }}{% if r.payload.created_by %} by {{ r.payload.created_by }}{% endif %}{% if r.payload.trigger %}, trigger {{ r.payload.trigger }}{% endif %}</span>{% endcall %}
-        {% call ui.kv_item("Reviewed") %}{% if r.reviewed_by %}{{ r.reviewed_by }} <span class="muted">{{ ui.ago(r.reviewed_at) }}</span>{% else %}-{% endif %}{% endcall %}
-        {% call ui.kv_item("Sent") %}{% if r.sent_at %}{{ r.sent_at | utc }} via {{ via_label(r.sent_via) or '?' }}{% if r.sent_by %} by {{ r.sent_by }}{% endif %}{% else %}-{% endif %}{% endcall %}
-        {% call ui.kv_item("Attempts") %}{{ r.attempts }}{% if r.next_attempt_at and r.status == 'approved' %} <span class="muted">next {{ r.next_try }}, {{ r.next_attempt_at | utc }}</span>{% endif %}{% endcall %}
-        {% call ui.kv_item("Reference") %}<span class="dom">{{ r.external_id or '-' }}</span>{% if r.netcraft %} <span class="muted">{{ r.netcraft }}</span>{% endif %}{% endcall %}
-        {% call ui.kv_item("Note") %}{{ r.error or '-' }}{% endcall %}
-      {% endcall %}
-    {% endcall %}
+    {% if not history_left %}{{ history_panel }}{% endif %}
   </div>
 </div>
-
-{% call ui.panel("Attempts", sub="outgoing requests for this report", flush=True) %}
-  {% call ui.table(["When", "Via", "Result", ("HTTP", "num"), "Error", "Response"], label="Delivery attempts") %}
-    {% for a in attempts %}
-    <tr><td class="nowrap">{{ a.at | utc('%Y-%m-%d %H:%M:%S') }}</td><td>{{ via_label(a.via) }}</td>
-        <td>{% if a.ok %}{{ ui.pill("ok", "teal", "✓") }}{% elif a.ok is sameas false %}{{ ui.pill("failed", "red", "■") }}{% else %}{{ ui.pill("in flight", "outline", "○") }}{% endif %}</td>
-        <td class="num">{{ a.http_status or '' }}</td><td class="muted">{{ a.error or '' }}</td>
-        <td class="muted dom rq-resp">{{ a.response | tojson | truncate(400) }}</td></tr>
-    {% else %}{{ ui.empty_row(6, "No outgoing requests for this report.") }}{% endfor %}
-  {% endcall %}
-{% endcall %}
-
-<details class="rq-more panel">
-  <summary class="panel-head"><span class="panel-title">Channel response</span></summary>
-  <pre class="rq-pre dom">{{ r.response | tojson(indent=2) if r.response else '-' }}</pre>
-</details>
-<details class="rq-more panel">
-  <summary class="panel-head"><span class="panel-title">Stored data</span><span class="panel-sub">the report's payload, without the body</span></summary>
-  <pre class="rq-pre dom">{{ payload | tojson(indent=2) }}</pre>
-</details>
+</div>
 {% endblock %}
 {% block scripts %}<script src="{{ asset('reports.js') }}" defer></script>{% endblock %}

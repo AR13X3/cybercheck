@@ -58,6 +58,12 @@ PURPOSE_LABEL = {"page_judge": "Page judge", "domain_triage": "Domain triage", "
                  "report_draft": "Report drafts", "bot": "Bot replies"}
 
 
+def purpose_label(purpose) -> str:
+    """'page_judge' -> 'Page judge': the same name in the dot grid, the month table and the call log."""
+    p = str(purpose or "other")
+    return PURPOSE_LABEL.get(p, p.replace("_", " ").capitalize())
+
+
 def _level(v: float, peak: float) -> int:
     """0 (no calls) or 1-4 by share of the busiest cell."""
     if v <= 0 or peak <= 0:
@@ -107,7 +113,7 @@ def hourly_view(rows) -> dict:
             marker = "danger" if c["errors"] else ("alert" if c["refusals"] else None)
             cells.append({"level": _level(c["calls"], peak), "title": title, "marker": marker})
         n = sum(c["calls"] for c in by[p] if c)
-        out.append({"label": PURPOSE_LABEL.get(p, p.replace("_", " ").capitalize()), "total": f"{n:,}",
+        out.append({"label": purpose_label(p), "total": f"{n:,}",
                     "cells": cells})
     total_calls, total_cost = sum(calls), sum(cost)
     parts = [f"{r['label']} {r['total']}" for r in out]
@@ -134,7 +140,7 @@ def _pct(spent: float, cap: float) -> int:
 
 
 # Call status -> (label, pill tone, glyph). Anything else (api_error, error, invalid, abandoned) is a failure.
-CALL_STATUS = {"ok": ("ok", "teal", "●"), "refusal": ("refusal", "amber", "▲"), "pending": ("pending", "outline", "◌")}
+CALL_STATUS = {"ok": ("ok", "green", "●"), "refusal": ("refusal", "amber", "▲"), "pending": ("pending", "outline", "◌")}
 PROBLEM_STATUSES = ("refusal", "api_error", "error", "invalid", "abandoned")
 
 
@@ -146,7 +152,7 @@ def call_status(status) -> tuple[str, str, str]:
 
 
 def spend_tone(pct: int) -> str | None:
-    """Meter tone for AI spend: violet while comfortably under the cap, then the meter's own amber/red."""
+    """Meter tone for AI spend: plain ink (the violet slot) while well under the cap, then the meter's own warning tones."""
     return "violet" if pct < 70 else None
 
 
@@ -191,10 +197,8 @@ def register(app, templates, nav) -> None:
             hourly = await (await conn.execute(HOURLY_SQL)).fetchall()
         return templates.TemplateResponse(request, "ai_overview.html", {
             "s": status, "calls": calls, "by_purpose": by_purpose, "queue": queue or {}, "job": job,
-            "pct_day": _pct(status["spent_today"], status["daily_cap"]),
-            "pct_month": _pct(status["spent_month"], status["monthly_cap"]),
             "limit": limit, "spend": spend_view(status), "call_status": call_status,
-            "fmt_until": fmt_until,
+            "fmt_until": fmt_until, "purpose_label": purpose_label,
             "problems": sum(1 for c in calls if c["status"] in PROBLEM_STATUSES),
             "judge_window_h": judge_max_age_h(), "hourly": hourly_view(hourly),
         })

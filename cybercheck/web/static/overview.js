@@ -1,6 +1,6 @@
-/* Overview page ("/"): the threat terrain on a canvas, its pinned domains and controls, live gauges, the live hit
-   feed and page shortcuts. Progressive enhancement over overview.html: without this file the terrain is a coarser
-   SVG whose notable domains are links, every number is a link and the feed is a static list.
+/* Overview page ("/"): the threat terrain on a canvas, its band labels, pinned domains and controls, the number
+   tiles, the live hit feed and page shortcuts. Progressive enhancement over overview.html: without this file the terrain
+   is a coarser SVG whose notable domains are links, every number is a link and the feed is a static list.
    Data comes from /api/live/terrain (polled every minute), /api/live/summary (30 s) and /api/recent (10 s).
    Hostnames and brands are attacker-controlled: they reach the page only as text (CC.el, CC.tooltip, CC.badge),
    and links are built from numeric ids. */
@@ -36,8 +36,8 @@
   // ---- pills, the same markup as _ui.html ----------------------------------------------------------------
 
   var TIER = { high: ['red', '▲'], review: ['amber', '◆'], watch: ['muted', '○'] };
-  var STATUS = { confirmed: ['confirmed phishing', 'red', '✕'], false_positive: ['false positive', 'teal', '✓'],
-    benign: ['benign', 'teal', '✓'] };
+  var STATUS = { confirmed: ['confirmed phishing', 'red', '✕'], false_positive: ['false positive', 'green', '✓'],
+    benign: ['benign', 'green', '✓'] };
   var VERDICT = { phishing: '■', suspicious: '▲', benign: '✓', parked: '–', error: '!' };
 
   function pill(text, tone, glyph, title) {
@@ -63,8 +63,10 @@
 
   var LEVEL = {};
   '0123456789abcdefghijklmnopqrstuvwxyz'.split('').forEach(function (ch, i) { LEVEL[ch] = i / 35; });
-  var RGB = { teal: [47, 211, 167], amber: [243, 154, 61], red: [255, 107, 107], warm: [205, 118, 52],
-    hotAmber: [255, 196, 120], hotRed: [255, 150, 112], base: [120, 196, 176] };
+  // The terrain in the dashboard's black and white (app.css tokens): a light grey field; the more hits, the darker the
+  // dots: greys for low scores (watch), up to ink for review. Only the high tier, the crest, is orange.
+  var RGB = { base: [150, 152, 158], watch: [150, 152, 159], review: [52, 54, 60], high: [230, 82, 0],
+    hotWatch: [108, 110, 117], hotReview: [16, 17, 21], hotHigh: [222, 72, 0] };
 
   function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
   function smoothstep(e0, e1, x) { var t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
@@ -72,6 +74,7 @@
   function Terrain(stage) {
     var canvas = CC.$('#terrain-canvas', stage);
     var layer = CC.$('#terrain-layer', stage);
+    var bands = CC.$('#terrain-bands', stage);
     if (!canvas || !canvas.getContext || !layer) { return null; }
     var src = stage.getAttribute('data-src');
     var self = { data: null };
@@ -79,7 +82,7 @@
     var tier = 0;                                         // 0 all, 1 review and high, 2 high
     var grid = null, cpm = null, cellMap = null;          // decoded data
     var dotsCanvas = doc.createElement('canvas'), glowCanvas = doc.createElement('canvas');
-    var size = { w: 0, h: 0, dpr: 1 }, plot = null, glowA = 0.4, visible = true, built = false;
+    var size = { w: 0, h: 0, dpr: 1 }, plot = null, glowA = 0.5, visible = true, built = false;
     var anim = null;
 
     function decode(d) {
@@ -114,28 +117,29 @@
     }
     function scoreMin() { var d = self.data; return tier === 2 ? d.high_at : (tier === 1 ? d.review_at : 0); }
 
-    // colour of a dot at a score with hit intensity L (0..1): teal (watch), amber (review), red (high), and a warm
-    // shift where hits cluster
+    // colour of a dot at a score with hit intensity L (0..1): grey (watch), ink (review), orange (high), each darker
+    // where hits cluster
     function colour(score, L) {
       var d = self.data;
-      var toAmber = smoothstep(d.review_at - 3, d.review_at + 1, score);
-      var toRed = smoothstep(d.high_at - 3, d.high_at + 1, score);
-      var band = mix(mix(RGB.teal, RGB.amber, toAmber), RGB.red, toRed);
-      // faint areas stay close to the neutral field colour; the band colour comes through as hits pile up
+      var toInk = smoothstep(d.review_at - 3, d.review_at + 1, score);
+      var toHigh = smoothstep(d.high_at - 3, d.high_at + 1, score);
+      var band = mix(mix(RGB.watch, RGB.review, toInk), RGB.high, toHigh);
+      // faint areas stay close to the field colour; the band colour comes through as hits pile up
       var c = mix(RGB.base, band, 0.35 + 0.65 * smoothstep(0, 0.6, L));
       var hot = smoothstep(0.55, 1, L);
       if (hot > 0) {
-        var target = toRed > 0.5 ? RGB.hotRed : (toAmber > 0.5 ? RGB.hotAmber : RGB.warm);
-        c = mix(c, target, hot * (toAmber > 0.5 ? 0.4 : 0.75));
+        var target = toHigh > 0.5 ? RGB.hotHigh : (toInk > 0.5 ? RGB.hotReview : RGB.hotWatch);
+        c = mix(c, target, hot * (toInk > 0.5 ? 0.4 : 0.7));
       }
       return c;
     }
 
     function layout() {
       var w = size.w, h = size.h;
-      var padX = w < 560 ? 6 : 14, padTop = 22, padBottom = w < 900 ? 22 : 48;
+      var padX = w < 560 ? 6 : 14, padTop = 22, padBottom = w < 560 ? 80 : 30;
       plot = { x0: padX, x1: w - padX, y0: padTop, y1: h - padBottom };
       plot.pitch = w < 560 ? 4.2 : (w < 1000 ? 3.8 : 3.6);
+      plot.pitch = Math.round(plot.pitch * size.dpr) / size.dpr;      // whole device pixels: even columns on a 1x screen
     }
     function xOf(frac) { return plot.x0 + frac * (plot.x1 - plot.x0); }
     function yOfScore(score) {
@@ -143,7 +147,8 @@
       return plot.y1 - (clamp(score, d.score_min, top) - d.score_min) / (top - d.score_min) * (plot.y1 - plot.y0);
     }
 
-    // render the dot field (device pixels) and the glow (a small blurred image) once per data or size change
+    // render the dot field (device pixels) and the crest's soft orange haze (a small blurred image) once per data or
+    // size change
     function build() {
       var d = self.data;
       if (!d || !size.w) { return; }
@@ -157,7 +162,7 @@
       var offX = plot.x0 + (pw - nx * P) / 2 + P / 2, offY = plot.y0 + (ph - ny * P) / 2 + P / 2;
       var top = d.score_min + (d.rows - 1) * d.score_step, smin = scoreMin();
       var nowFrac = (d.now_col + 1) / d.cols, fade = Math.min(40, size.w * 0.06);
-      // the glow: one cell per 6 css px, box-blurred twice, drawn scaled up
+      // the haze: one cell per 6 css px, box-blurred twice, drawn scaled up; high tier hits only
       var gw = Math.max(2, Math.ceil(size.w / 6)), gh = Math.max(2, Math.ceil(size.h / 6));
       var gr = new Float32Array(gw * gh), gg = new Float32Array(gw * gh), gb = new Float32Array(gw * gh), ga = new Float32Array(gw * gh);
 
@@ -174,18 +179,22 @@
           var b = show.certs ? cpmAt(cf) : 0.35;
           var L = (show.hits && !future) ? sample(rf, cf) : 0;
           if (L > 0 && score < smin) { L *= 0.1; }
-          var a = (0.07 + 0.2 * b) * (future ? 0.45 : 1), s = 1.0, c = RGB.base;
+          var a = (0.16 + 0.24 * b) * (future ? 0.5 : 1), s = 1.0, c = RGB.base;
           if (L > 0.02) {
             c = colour(score, L);
-            a = Math.min(1, a + 0.12 + L * 0.78);
-            s = 1.0 + 1.3 * L;
+            a = Math.min(1, a + 0.1 + L * 0.76);
+            s = 1.0 + 1.1 * L;
             var gx = Math.min(gw - 1, Math.floor(cx / 6)), gy = Math.min(gh - 1, Math.floor(cy / 6)), gk = gy * gw + gx;
-            var wgt = L * L * L * edge;
+            var wgt = L * edge * smoothstep(d.high_at - 2, d.high_at + 2, score);
             gr[gk] += c[0] * wgt; gg[gk] += c[1] * wgt; gb[gk] += c[2] * wgt; ga[gk] += wgt;
           }
           a *= edge;
           if (a < 0.01) { continue; }
-          var sz = Math.max(1, Math.round(s * dpr)), x0 = Math.round(cx * dpr - sz / 2), y0 = Math.round(cy * dpr - sz / 2);
+          // dots are whole device pixels: the opacity makes up what rounding the size adds or takes, so the field
+          // stays smooth on a 1x screen
+          var sz = Math.max(1, Math.round(s * dpr)), fit = s * dpr / sz;
+          a = Math.min(1, a * fit * fit);
+          var x0 = Math.round(cx * dpr - sz / 2), y0 = Math.round(cy * dpr - sz / 2);
           var A = Math.round(a * 255), R = c[0] | 0, G = c[1] | 0, B = c[2] | 0;
           for (var yy = 0; yy < sz; yy++) {
             var row = y0 + yy;
@@ -210,7 +219,7 @@
       for (var t = 0; t < ga.length; t++) {
         if (ga[t] <= 0) { continue; }
         var al = peak > 0 ? Math.pow(ga[t] / peak, 0.85) : 0;
-        gp[t * 4] = gr[t] / ga[t]; gp[t * 4 + 1] = gg[t] / ga[t]; gp[t * 4 + 2] = gb[t] / ga[t]; gp[t * 4 + 3] = al * 150;
+        gp[t * 4] = gr[t] / ga[t]; gp[t * 4 + 1] = gg[t] / ga[t]; gp[t * 4 + 2] = gb[t] / ga[t]; gp[t * 4 + 3] = al * 90;
       }
       gctx.putImageData(gimg, 0, 0);
       built = true;
@@ -235,8 +244,7 @@
       }
     }
 
-    var font = '400 10px ' + (getComputedStyle(doc.body).fontFamily || 'system-ui');
-    var muted = CC.token('--muted') || '#a3aba9', faint = CC.token('--faint') || '#7d8583';
+    var faint = CC.token('--faint') || '#a3a5aa', accent = CC.token('--accent') || '#e65200';
 
     function draw() {
       if (!built) { return; }
@@ -245,48 +253,65 @@
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       if (ctx.imageSmoothingQuality) { ctx.imageSmoothingQuality = 'high'; }
-      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = glowA;
       ctx.drawImage(glowCanvas, 0, 0, c.w, c.h);
-      ctx.globalAlpha = glowA * 0.6;
-      ctx.drawImage(glowCanvas, -c.w * 0.03, -c.h * 0.03, c.w * 1.06, c.h * 1.06);
       ctx.restore();
       ctx.drawImage(dotsCanvas, 0, 0, c.w, c.h);
-      // score bands and the present moment
+      // score bands (dashed lines; their labels are chips in the DOM, placeBands) and the present moment
       ctx.save();
-      ctx.strokeStyle = faint; ctx.globalAlpha = 0.55; ctx.lineWidth = 1; ctx.setLineDash([1, 4]);
-      [[d.high_at, 'high ' + d.high_at + '+'], [d.review_at, 'review ' + d.review_at + '+']].forEach(function (b) {
-        var y = Math.round(yOfScore(b[0] - 0.5)) + 0.5;
+      ctx.strokeStyle = faint; ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.setLineDash([1, 4]);
+      [d.high_at, d.review_at].forEach(function (s) {
+        var y = Math.round(yOfScore(s - 0.5)) + 0.5;
         ctx.beginPath(); ctx.moveTo(plot.x0, y); ctx.lineTo(plot.x1, y); ctx.stroke();
-        ctx.globalAlpha = 1; ctx.fillStyle = muted; ctx.font = font; ctx.fillText(b[1], plot.x0 + 4, y - 5); ctx.globalAlpha = 0.55;
       });
       var nx = Math.round(xOf((d.now_col + 1) / d.cols)) + 0.5;
-      ctx.strokeStyle = 'rgba(47, 211, 167, .55)'; ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = accent; ctx.globalAlpha = 0.8; ctx.setLineDash([2, 3]);
       ctx.beginPath(); ctx.moveTo(nx, plot.y0); ctx.lineTo(nx, plot.y1); ctx.stroke();
       ctx.restore();
     }
 
+    // ---- band labels: a small chip centred on each band line, at its left end ----
+    var BAND_W = 96;                                       // room a chip needs, kept clear of pins
+    function bandY(s) { return yOfScore(s - 0.5); }
+    function placeBands() {
+      if (!bands) { return; }
+      while (bands.firstChild) { bands.removeChild(bands.firstChild); }
+      var d = self.data;
+      if (!d || !plot) { return; }
+      [['high', 'High ', d.high_at], ['review', 'Review ', d.review_at]].forEach(function (b) {
+        var chip = CC.el('span', { class: 'ov-band ov-band--' + b[0], text: b[1] + Number(b[2]) + '+' });
+        chip.style.left = Math.round(plot.x0 + 6) + 'px';      // CSSOM: allowed by the CSP
+        chip.style.top = Math.round(bandY(b[2])) + 'px';
+        bands.appendChild(chip);
+      });
+    }
+
     // ---- pinned domains ----
     function placeMarks() {
+      var had = layer.contains(doc.activeElement) ? doc.activeElement.getAttribute('href') : null;
       while (layer.firstChild) { layer.removeChild(layer.firstChild); }
       var d = self.data;
       if (!d || !show.marks) { return; }
-      var max = size.w < 600 ? 6 : 12, placed = [], smin = scoreMin(), r = size.w < 600 ? 14 : 18;
-      // keep the score-band labels ("high 75+", drawn at the left end of each band line) readable
+      // r: half the spacing between pins; small and touch screens draw them larger (the same query as in overview.css)
+      var big = window.matchMedia('(max-width: 899.98px), (pointer: coarse)').matches;
+      var max = size.w < 600 ? 6 : (big ? 8 : 12), placed = [], smin = scoreMin(), r = big ? 19 : 15;
+      // keep the score-band chips (centred on each band line at its left end) readable
       var labels = [d.high_at, d.review_at].map(function (s) {
-        var ly = yOfScore(s - 0.5);
-        return [plot.x0, ly - 18, plot.x0 + 72, ly + 2];
+        var ly = bandY(s);
+        return [plot.x0, ly - 12, plot.x0 + 6 + BAND_W, ly + 12];
       });
       function clear(x, y) {
         return labels.every(function (q) { return x + r < q[0] || x - r > q[2] || y + r < q[1] || y - r > q[3]; });
       }
+      // a pin that has to move stays in its own tier's band: the bands are what the chart means
+      function band(v) { return (v <= yOfScore(d.high_at) + 1) + (v <= yOfScore(d.review_at) + 1); }
       d.marks.forEach(function (m) {
         if (placed.length >= max || m.score < smin) { return; }
         var x = xOf(m.x), y = yOfScore(m.score);
         var ok = false;
         for (var t = 0; t < 5 && !ok; t++) {
           var yy = y + [0, -2.2 * r, 2.2 * r, -4.4 * r, 4.4 * r][t];
-          if (yy < plot.y0 || yy > plot.y1) { continue; }
+          if (yy < plot.y0 || yy > plot.y1 || band(yy) !== band(y)) { continue; }
           ok = clear(x, yy) && placed.every(function (p) { return Math.abs(p[0] - x) > 2 * r || Math.abs(p[1] - yy) > 2 * r; });
           if (ok) { y = yy; }
         }
@@ -301,6 +326,7 @@
         b.style.top = Math.round(y) + 'px';
         b.setAttribute('data-tip-kind', m.kind);
         layer.appendChild(b);
+        if (had && b.getAttribute('href') === had) { b.focus({ preventScroll: true }); }      // a refresh keeps the focus
       });
     }
 
@@ -351,15 +377,15 @@
       }
     });
 
-    // ---- motion: a slow breathing glow, only while visible and when motion is allowed ----
+    // ---- motion: the crest's haze breathes slowly, only while visible and when motion is allowed ----
     function startAnim() {
       if (anim) { anim.stop(); anim = null; }
-      if (CC.reducedMotion() || !visible) { glowA = 0.4; draw(); return; }
+      if (CC.reducedMotion() || !visible) { glowA = 0.5; draw(); return; }
       var last = 0;
       anim = CC.loop(function (t) {
-        if (t - last < 66) { return; }                    // about 15 frames a second is plenty for a glow
+        if (t - last < 66) { return; }                    // about 15 frames a second is plenty for a haze
         last = t;
-        glowA = 0.36 + 0.1 * Math.sin(t / 2400);
+        glowA = 0.55 + 0.35 * Math.sin(t / 2400);
         draw();
       });
       anim.start();
@@ -377,8 +403,9 @@
       if (w === size.w && h === size.h && dpr === size.dpr && built) { return; }
       size.w = w; size.h = h; size.dpr = dpr;
       if (!self.data || !w || !h) { return; }
-      build(); draw(); placeMarks();
+      render();
     }
+    function render() { build(); draw(); placeBands(); placeMarks(); }
 
     self.set = function (d) {
       if (!d || !d.levels || !d.cols) { return; }
@@ -392,14 +419,15 @@
         size.w = Math.round(r.width); size.h = Math.round(r.height);
         size.dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
       }
-      build(); draw(); placeMarks();
+      render();
       if (first) { startAnim(); }
+      CC.emit('overview:terrain', d);
     };
     self.load = function () {
       return CC.getJSON(src).then(self.set, function () { /* the SVG fallback stays */ });
     };
-    self.layer = function (name, on) { show[name] = on; stage.classList.toggle('hide-marks', !show.marks); build(); draw(); placeMarks(); };
-    self.tier = function (t) { tier = t; build(); draw(); placeMarks(); };
+    self.layer = function (name, on) { show[name] = on; stage.classList.toggle('hide-marks', !show.marks); render(); };
+    self.tier = function (t) { tier = t; render(); };
     self.poll = CC.poll(function () { return src; }, TERRAIN_MS, function (d) { if (!live.paused) { self.set(d); } });
     CC.observeSize(stage, resize);
     return self;
@@ -445,7 +473,7 @@
     function set(p) {
       live.paused = p;
       if (btn) {
-        btn.setAttribute('aria-pressed', p ? 'true' : 'false');
+        btn.classList.toggle('is-active', p);          // not aria-pressed: the name changes with the state
         var label = p ? 'Resume live updates' : 'Pause live updates';
         btn.setAttribute('aria-label', label);
         btn.setAttribute('data-tip', label);
@@ -461,104 +489,78 @@
     return set;
   }
 
-  // ---- gauges -------------------------------------------------------------------------------------------
+  // ---- the number tiles ----------------------------------------------------------------------------------
+  // ui.kpi_card tiles, found by their number's id. The same texts the template renders (overview.html), so a refresh
+  // never changes how a number is worded.
 
-  // the same geometry as common.gauge_geom: a 270 degree ring in a 100 x 100 viewBox, gap at the bottom
-  function gaugeGeom(value, total) {
-    var v = Number(value) || 0, t = Number(total) || 0;
-    var frac = t <= 0 ? 0 : clamp(v / t, 0, 1), a0 = 135, sweep = 270;
-    function pt(r, deg) { var a = deg * Math.PI / 180; return [+(50 + r * Math.cos(a)).toFixed(2), +(50 + r * Math.sin(a)).toFixed(2)]; }
-    function arc(r, start, span) {
-      if (span <= 0) { return ''; }
-      var p0 = pt(r, start), p1 = pt(r, start + Math.min(span, 359.99));
-      return 'M' + p0[0] + ' ' + p0[1] + 'A' + r + ' ' + r + ' 0 ' + (span > 180 ? 1 : 0) + ' 1 ' + p1[0] + ' ' + p1[1];
-    }
-    return { frac: frac, pct: Math.round(frac * 100), arc: arc(40, a0, sweep * frac), n: pt(30, a0 + sweep * frac),
-      e: pt(40, a0 + sweep * frac), empty: t <= 0 };
+  function setText(el, text) {
+    if (el && el.textContent !== text) { el.textContent = text; return true; }
+    return false;
   }
-
-  function setGauge(key, value, total, shown, shownTotal, sub) {
-    var box = doc.querySelector('[data-gauge="' + key + '"]');
-    if (!box) { return; }
-    var svg = CC.$('svg.gauge-ring', box), val = CC.$('.gauge-val', box), of = CC.$('.gauge-n .of', box);
-    var label = (CC.$('.gauge-l', box) || {}).textContent || key;
-    var g = gaugeGeom(value, total);
-    if (svg) {
-      var arcEl = CC.$('.gauge-arc', svg);
-      if (g.arc && !arcEl) {
-        arcEl = doc.createElementNS(svg.namespaceURI, 'path');
-        arcEl.setAttribute('class', 'gauge-arc');
-        arcEl.setAttribute('fill', 'none');
-        arcEl.setAttribute('stroke', 'url(#cc-grad-gauge)');
-        arcEl.setAttribute('stroke-width', '3');
-        arcEl.setAttribute('stroke-linecap', 'round');
-        var track = CC.$('.gauge-track', svg);
-        svg.insertBefore(arcEl, track ? track.nextSibling : svg.firstChild);
+  function tile(id, value, note) {
+    var el = doc.getElementById(id), card = el && el.closest('.kcard');
+    if (!card || typeof value !== 'number') { return null; }
+    if (setText(el, CC.fmtInt(value)) && !CC.reducedMotion()) {
+      card.classList.remove('is-updated'); void card.offsetWidth; card.classList.add('is-updated');
+    }
+    if (note !== undefined) {
+      var n = CC.$('.kcard-note', card);
+      if (!n && note) {
+        n = CC.el('span', { class: 'kcard-note' });
+        var num = CC.$('.kcard-n', card);
+        num.parentNode.insertBefore(CC.el('span', { class: 'kcard-foot' }, n), num.nextSibling);
       }
-      if (arcEl) { if (g.arc) { arcEl.setAttribute('d', g.arc); } else { arcEl.remove(); } }
-      var needle = CC.$('.gauge-needle', svg), end = CC.$('.gauge-end', svg);
-      if (needle) { needle.setAttribute('x2', g.n[0]); needle.setAttribute('y2', g.n[1]); }
-      if (end) { end.setAttribute('cx', g.e[0]); end.setAttribute('cy', g.e[1]); }
-      svg.setAttribute('aria-label', label + ': ' + shown + ' of ' + shownTotal + (g.empty ? '' : ' (' + g.pct + '%)'));
+      setText(n, note || '');
     }
-    if (val && val.textContent !== shown) {
-      val.textContent = shown;
-      box.classList.remove('is-updated'); void box.offsetWidth; box.classList.add('is-updated');
-    }
-    if (of) { of.textContent = ' / ' + shownTotal; }
-    var subEl = CC.$('.gauge-sub', box);
-    if (subEl && sub) { subEl.textContent = sub; }
+    return card;
   }
 
-  function applyAi(st) {
-    if (!st || !doc.querySelector('[data-gauge="ai"]')) { return; }
-    var spent = st.ai_spent_today, cap = st.ai_daily_cap;
-    if (st.ai === 'off' || typeof spent !== 'number') { return; }
-    setGauge('ai', spent, cap || 0, '$' + spent.toFixed(2), '$' + (cap || 0).toFixed(2),
-      st.ai === 'over' ? 'Cap reached, checks pause until 00:00 UTC' : (st.ai_pct || 0) + '% of the daily cap');
+  // Hits and High tier come with the terrain (one window, one source)
+  function applyTerrain(d) {
+    if (!d || !d.total || live.paused) { return; }
+    var t = d.total, stage = doc.querySelector('[data-terrain]');
+    tile('s-hits', t.hits, CC.fmtInt(t.review) + ' review');
+    var peak = Math.max.apply(null, (d.peaks || []).concat([0]));
+    tile('k-high', t.high, t.high && stage ? stage.getAttribute('data-busiest') + ': ' + peak : '');
   }
 
-  function chip(key, n, word) {
-    var a = doc.querySelector('.ov-chip[data-kpi="' + key + '"]');
-    if (!a || typeof n !== 'number') { return; }
-    var v = CC.$('.kpi-val', a);
-    if (v) { v.textContent = CC.fmtInt(n); }
-    var l = CC.$('.ov-chip-l', a);
-    if (l && word) { l.textContent = word; }
-  }
-
-  function applyQueue(n, high) {
-    if (typeof n !== 'number') { return; }
-    var a = doc.querySelector('.ov-chip[data-kpi="open_review"]');
-    if (a) {
-      a.classList.remove('ov-chip--red', 'ov-chip--amber', 'ov-chip--muted');
-      a.classList.add(high ? 'ov-chip--red' : (n ? 'ov-chip--amber' : 'ov-chip--muted'));
-      var use = CC.$('use', a);
-      if (use) { use.setAttribute('href', high ? '#i-danger' : (n ? '#i-alert' : '#i-shield')); }
+  function applyQueue(n, high, decided) {
+    var known = typeof high === 'number';
+    var card = tile('k-queue', n, known ? (high ? CC.fmtInt(high) + ' high' : 'none high') : undefined);
+    if (card && known) { card.classList.toggle('kcard--hl', high > 0); }
+    if (card && typeof decided === 'number') {                       // the sentence in the tooltip, as overview.html writes it
+      var text = 'Open in the review queue now, ' + CC.fmtInt(decided) + ' decided in the last 7 days';
+      card.setAttribute('data-tip', text); setText(CC.$('.kcard-desc', card), text);
     }
-    chip('open_review', n, (n === 1 ? 'waits for review' : 'wait for review') + (high ? ', ' + high + ' high' : ''));
   }
 
   function applySummary(d) {
     if (!d || live.paused) { return; }
-    var certs = doc.getElementById('s-certs');
-    if (certs && typeof d.certs_5m === 'number') { certs.textContent = CC.fmtInt(d.certs_5m); }
-    setGauge('live', d.live_phishing, d.judged, CC.fmtInt(d.live_phishing), CC.compact(d.judged));
-    var open = d.open_review || 0, decided = d.decided_week || 0;
-    setGauge('queue', open, open + decided, CC.fmtInt(open), CC.compact(open + decided), CC.fmtInt(decided) + ' decided in 7 days');
-    applyQueue(d.open_review, d.open_high);
-    var waiting = d.reports_waiting || 0, failed = d.reports_failed || 0;
-    chip('reports_waiting', waiting, (waiting === 1 ? 'report to send' : 'reports to send') + (failed ? ', ' + failed + ' failed to send' : ''));
-    applyAi(d);
+    setText(doc.getElementById('s-certs'), CC.fmtInt(d.certs_5m));
+    applyQueue(d.open_review, d.open_high, d.decided_week);
+    tile('k-live', d.live_phishing, typeof d.judged === 'number' ? 'of ' + CC.fmtInt(d.judged) + ' judged' : undefined);
+    tile('k-reports', d.reports_waiting, d.reports_failed ? CC.fmtInt(d.reports_failed) + ' failed' : '');
   }
 
   // ---- live feed --------------------------------------------------------------------------------------
 
+  // the scores as overview.html's scores() writes them: the name score muted, the combined score strong after it
+  function scores(r) {
+    var out = CC.el('span', { class: 'fl-score' }, CC.el('span', { class: 'visually-hidden', text: 'score ' }),
+      CC.el('span', { class: 'sc-name', text: String(r.score) }));
+    if (r.final_score !== null && r.final_score !== undefined) {
+      out.appendChild(doc.createTextNode(' '));
+      out.appendChild(CC.el('span', { class: 'sc-final' }, CC.el('span', { class: 'sc-sep', 'aria-hidden': 'true', text: '/ ' }),
+        CC.el('span', { class: 'visually-hidden', text: 'combined ' }), String(r.final_score)));
+    }
+    return out;
+  }
+
+  // one line of the feed: the same markup as feed_line() in overview.html
   function feedLine(r) {
     var d = new Date(r.first_seen);
     var host = r.hostname || r.registered_domain;
-    var finalScore = r.final_score === null || r.final_score === undefined ? r.score : r.final_score;
-    var meta = CC.el('span', { class: 'fl-meta' }, CC.el('span', { class: 'fl-brand', text: r.brand_id || 'no brand' }));
+    var meta = CC.el('span', { class: 'fl-meta' });
     if (r.live_state === 'live') { meta.appendChild(pill('live', 'red', '●', 'Page state from the fetcher')); }
     if (r.ai_verdict) { meta.appendChild(verdictPill(r.ai_verdict)); }
     if (r.status && r.status !== 'open' && STATUS[r.status]) {
@@ -569,10 +571,10 @@
       CC.el('time', { class: 'fl-time', datetime: r.first_seen, 'data-abs': true, title: isNaN(d) ? null : d.toISOString(),
         text: isNaN(d) ? '' : utcTime(d) }),
       CC.el('span', { class: 'fl-tier' }, tierPill(r.tier)),
-      CC.el('span', { class: 'fl-score', title: 'Domain-name score ' + r.score +
-        (r.final_score === null || r.final_score === undefined ? '' : ', final score ' + r.final_score), text: String(finalScore) }),
+      scores(r),
       CC.el('span', { class: 'fl-host' }, dom(host, r.unicode_domain, '/domain/' + Number(r.id))),
-      meta);
+      CC.el('span', { class: 'fl-info' },
+        CC.el('span', { class: 'fl-brand' + (r.brand_id ? '' : ' is-none'), text: r.brand_id || 'no brand' }), meta));
   }
 
   function initFeed() {
@@ -589,7 +591,7 @@
       state.textContent = text;
       state.className = 'feed-state' + (kind ? ' is-' + kind : '') + (kind === 'live' ? ' cursor' : '');
     }
-    function liveText() { return 'Live. Checking for new hits every ' + (FEED_MS / 1000) + ' seconds.'; }
+    function liveText() { return 'Live, checking every ' + (FEED_MS / 1000) + ' seconds'; }
     setState(liveText(), 'live');
 
     var filter = 'all';
@@ -627,7 +629,7 @@
     }
     function setPauseLabel() {
       if (!pauseBtn) { return; }
-      pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      pauseBtn.classList.toggle('is-active', paused);
       pauseBtn.textContent = paused ? (buffer.length ? 'Resume and show ' + plural(buffer.length, 'new hit') : 'Resume') : 'Pause';
     }
     function setPaused(p) {
@@ -691,18 +693,20 @@
 
   function applyStats(s) {
     if (!s || live.paused) { return; }
-    var certs = doc.getElementById('s-certs');
-    if (certs && typeof s.certs_5m === 'number') { certs.textContent = CC.fmtInt(s.certs_5m); }
+    if (typeof s.certs_5m === 'number') { setText(doc.getElementById('s-certs'), CC.fmtInt(s.certs_5m)); }
   }
 
   CC.ready(function () {
-    if (!doc.querySelector('[data-overview]')) { return; }
+    var root = doc.querySelector('[data-overview]');
+    if (!root) { return; }
     initTerrain();
     var feedCtl = initFeed();
     initPause(feedCtl);
     CC.on('overview:stats', applyStats);
-    CC.on('status', function (st) { if (!live.paused) { applyQueue(st.open_review, st.open_high); applyAi(st); } });
-    if (doc.querySelector('[data-gauge]')) {
+    CC.on('overview:terrain', applyTerrain);
+    CC.on('status', function (st) { if (!live.paused && st) { applyQueue(st.open_review, st.open_high); } });
+    // the KPI endpoint comes with pages_live; app.py's own "/" (no data-window) has only the feed and the status
+    if (root.hasAttribute('data-window')) {
       CC.poll('/api/live/summary', SUMMARY_MS, applySummary);
     }
   });

@@ -11,74 +11,100 @@
 {%- for k in ("tier", "brand", "live", "ai") %}{% if f[k] %}{% set _ = qs_pairs.append((k, f[k])) %}{% endif %}{% endfor -%}
 {%- if f.sort != "priority" %}{% set _ = qs_pairs.append(("sort", f.sort)) %}{% endif -%}
 {%- set qs = qs_pairs | urlencode -%}
-{%- set sub -%}
-{%- if total == 0 -%}{{ 'No domain matches these filters.' if filtered else 'Nothing waits for a decision.' }}
-{%- else -%}{{ '{:,}'.format(total) }} {{ 'domain waits' if total == 1 else 'domains wait' }} for a decision{% if high %}, {{ '{:,}'.format(high) }} high tier{% endif %}{% if filtered %} (filtered){% endif %}.{%- endif -%}
-{%- endset -%}
+{#- A quick filter: the current filters with one of them switched on, or off again when it is already on. Its state is
+    the white segment with a cross, and words for screen readers. -#}
+{%- macro quick(key, value, label, n) -%}
+{%- set on = filters[key] == value -%}
+{%- set p = [] -%}
+{%- for k in ("tier", "brand", "live", "ai") %}{% set v = ('' if on else value) if k == key else filters[k] %}{% if v %}{% set _ = p.append((k, v)) %}{% endif %}{% endfor -%}
+{%- if filters.sort != "priority" %}{% set _ = p.append(("sort", filters.sort)) %}{% endif -%}
+<a class="tab{{ ' is-active' if on }}" href="/review{{ ('?' ~ (p | urlencode)) if p }}"{% if on %} aria-current="true"{% endif %}>{{ label }} <span class="tab-count stat-val">{{ n | compact }}</span>{% if on %}<span class="visually-hidden">, filter on</span>{{ ui.icon("close", "quick-off") }}{% endif %}</a>
+{%- endmacro -%}
 {%- set brand_opts = [] -%}
 {%- for b in brands %}{% set _ = brand_opts.append((b.brand_id, b.brand_id ~ " (" ~ b.n ~ ")")) %}{% endfor -%}
 {%- if f.brand and f.brand not in brands | map(attribute="brand_id") | list %}{% set _ = brand_opts.append((f.brand, f.brand ~ " (0)")) %}{% endif -%}
-{% call ui.page_head(title, sub=sub) %}
-  <div class="head-stats" role="group" aria-label="Queue at a glance">
-    {{ ui.stat(high | compact, total | compact, "High tier", size="md", tone="red" if high else None) }}
-    {{ ui.stat(live | compact, total | compact, "Live pages", size="md") }}
-    {{ ui.stat(ai_phish | compact, total | compact, "AI phishing", size="md") }}
-  </div>
+{%- set ai_opts = [("phishing", "AI: phishing"), ("suspicious", "AI: suspicious"), ("benign", "AI: benign"), ("parked", "AI: parked"), ("error", "AI: check failed"), ("none", "AI: not judged yet")] -%}
+{#- What the Filters button has set beyond the three quick filters beside it, in words on the button, so nothing
+    narrows or reorders the queue unseen. -#}
+{%- set also = [] -%}
+{%- if f.tier == "review" %}{% set _ = also.append("review tier") %}{% endif -%}
+{%- if f.brand %}{% set _ = also.append(f.brand) %}{% endif -%}
+{%- if f.live == "no" %}{% set _ = also.append("no live page") %}{% endif -%}
+{%- if f.ai and f.ai != "phishing" %}{% set _ = also.append((ai_opts | selectattr(0, "equalto", f.ai) | first)[1]) %}{% endif -%}
+{%- if f.sort != "priority" %}{% set _ = also.append((sorts | selectattr(0, "equalto", f.sort) | first)[1] | lower) %}{% endif -%}
+{% call ui.page_head(title, icon="inbox", count='{:,}'.format(total), count_tone=("red" if high else "amber") if total else "muted") %}
+  {%- if total or filtered %}
+  {#- data-high/-live/-ai: the raw counts behind the compact numbers, which triage.js keeps right after decisions -#}
+  <nav class="tabs segmented quick" aria-label="Quick filters for the queue" data-head-stats data-high="{{ high }}" data-live="{{ live }}" data-ai="{{ ai_phish }}">
+    {{ quick("tier", "high", "High tier", high) }}
+    {{ quick("live", "yes", "Live pages", live) }}
+    {{ quick("ai", "phishing", "AI phishing", ai_phish) }}
+  </nav>
+  {%- endif %}
+  {%- if filtered or f.sort != "priority" %}
+  <a class="btn btn--quiet btn--sm filters-clear" href="/review">Clear</a>
+  {%- endif %}
+  {#- on phones the words give way to their number (triage.css) and stay for screen readers -#}
+  <details class="filters-menu" data-filters>
+    <summary class="btn btn--sm"{% if also %} title="Filters: {{ also | join(', ') }}"{% endif %}>{{ ui.icon("sliders") }}<span class="filters-l">Filters{% if also %}<span class="filters-set">: {{ also | join(", ") }}</span>{% endif %}</span>{% if also %}<span class="filters-n" aria-hidden="true">{{ also | length }}</span>{% endif %}</summary>
+    <form method="get" action="/review" class="triage-filters" role="search" aria-label="Filter the queue">
+      {{ ui.filter_pill("Tier", "tier", [("high", "High tier"), ("review", "Review tier")], selected=f.tier, id="qf-tier", any_label="Any tier") }}
+      {{ ui.filter_pill("Page", "live", [("yes", "Live page now"), ("no", "No live page")], selected=f.live, id="qf-live", any_label="Live or not") }}
+      {{ ui.filter_pill("AI verdict", "ai", ai_opts, selected=f.ai, id="qf-ai", any_label="Any AI verdict") }}
+      {{ ui.filter_pill("Brand", "brand", brand_opts, selected=f.brand, id="qf-brand", any_label="Any brand") }}
+      {{ ui.filter_pill("Order", "sort", sorts, selected=f.sort, id="qf-sort") }}
+      <div class="filters-foot">
+        {%- if filtered or f.sort != "priority" %}<a class="btn btn--quiet btn--sm filters-clear-in" href="/review">Clear</a>{% endif %}
+        <button type="submit" class="btn btn--sm">Apply</button>
+      </div>
+    </form>
+  </details>
 {% endcall %}
 
-<div class="triage-bar">
-  <form method="get" action="/review" class="filterbar triage-filters" role="search" aria-label="Filter the queue">
-    {{ ui.filter_pill("Tier", "tier", [("high", "High"), ("review", "Review")], selected=f.tier, id="qf-tier", any_label="Any tier") }}
-    {{ ui.filter_pill("Brand", "brand", brand_opts, selected=f.brand, id="qf-brand", any_label="Any brand") }}
-    {{ ui.filter_pill("Live page", "live", [("yes", "Live page now"), ("no", "Not live")], selected=f.live, id="qf-live", any_label="Live or not") }}
-    {{ ui.filter_pill("AI verdict", "ai", [("phishing", "Phishing"), ("suspicious", "Suspicious"), ("benign", "Benign"), ("parked", "Parked"), ("error", "Check failed"), ("none", "Not judged yet")], selected=f.ai, id="qf-ai", any_label="Any verdict") }}
-    {{ ui.filter_pill("Order", "sort", sorts, selected=f.sort, id="qf-sort") }}
-    <span class="filterbar-actions">
-      <button type="submit" class="btn btn--sm btn--light">Apply</button>
-      {% if filtered or f.sort != "priority" %}<a class="btn btn--quiet btn--sm" href="/review">Clear</a>{% endif %}
-    </span>
-  </form>
-  <p class="triage-keys js-only" hidden>{{ ui.kbd("j") }} {{ ui.kbd("k") }} move, {{ ui.kbd("c") }} {{ ui.kbd("f") }} {{ ui.kbd("b") }} decide, {{ ui.kbd("?") }} all keys</p>
-</div>
-
+{% if rows -%}
 <div class="triage" data-triage data-total="{{ total }}">
   <section class="triage-queue" aria-labelledby="queue-h">
+    {#- on wide screens this line closes the list, level with the decision; on phones it heads it -#}
     <header class="queue-head">
-      <h2 class="queue-title" id="queue-h">Queue</h2>
-      <p class="queue-count" data-queue-count aria-live="polite">{% if total > rows | length %}Showing the first {{ rows | length }} of {{ '{:,}'.format(total) }}.{% elif total %}{{ '{:,}'.format(total) }} in the queue.{% endif %}</p>
+      <h2 id="queue-h">Queue</h2>
+      <p class="queue-count" data-queue-count aria-live="polite">{% if total > rows | length %}first {{ rows | length }} of {{ '{:,}'.format(total) }}{% else %}{{ '{:,}'.format(total) }} {{ 'domain' if total == 1 else 'domains' }}{% endif %}</p>
+      <p class="queue-keys js-only" hidden>{{ ui.kbd("j k") }} move</p>
     </header>
-    {%- if rows %}
-    <div class="table-wrap queue-wrap" role="region" aria-label="Review queue" tabindex="0">
+    <div class="queue-wrap" role="region" aria-label="Review queue" tabindex="0">
       <table class="data queue">
-        <thead class="visually-hidden"><tr><th scope="col" class="num">Score</th><th scope="col">Domain</th><th scope="col">Seen</th></tr></thead>
+        <thead class="visually-hidden"><tr><th scope="col">Domain</th><th scope="col">Brand and age</th><th scope="col">Tier, page and AI verdict</th><th scope="col">Score</th></tr></thead>
         <tbody id="queue" data-queue>
-          {%- for r in rows %}{{ queue_row(r, selected, qs) }}{% endfor %}
+          {#- high tier first is the normal order: the tier is then a heading over its domains, not a word on every row.
+              A tier filter says it already -#}
+          {%- set grouped = f.sort == "priority" and not f.tier %}
+          {%- for r in rows %}
+          {%- if grouped and (loop.first or loop.previtem.tier != r.tier) %}
+<tr class="q-group"><th scope="colgroup" colspan="4">{{ r.tier | capitalize }} tier</th></tr>
+          {%- endif %}
+{{ queue_row(r, selected, qs, tier_mark=not grouped and not f.tier) }}
+          {%- endfor %}
         </tbody>
       </table>
     </div>
-    {%- else %}
-    {%- if filtered %}
-    {{ ui.empty("Nothing here.", "No open domain matches these filters. Clear them to see the whole queue.", "/review", "Show the whole queue") }}
-    {%- else %}
-    {{ ui.empty("Nothing here.", "Every review and high domain has a decision. New hits from the certificate stream land here within minutes.", "/domains?status=open", "Browse open domains") }}
-    {%- endif %}
-    {%- endif %}
   </section>
 
   <div class="triage-pane" data-pane>
     {%- if ev %}
     {{ evidence_pane(ev, statuses) }}
-    {%- elif rows %}
-    <section class="evidence evidence--empty" id="evidence" tabindex="-1" aria-label="Evidence">
-      {{ ui.empty("That domain was not found.", "Pick a domain from the queue to see its evidence.") }}
-    </section>
     {%- else %}
     <section class="evidence evidence--empty" id="evidence" tabindex="-1" aria-label="Evidence">
-      {{ ui.empty("No domain selected.", "When the queue has domains, the evidence for the selected one shows here: screenshot, AI verdict, score and what the page asks for.") }}
+      {{ ui.empty("That domain was not found.", "Pick a domain from the queue to see its evidence.") }}
     </section>
     {%- endif %}
   </div>
 </div>
-<p class="triage-nojs muted">{{ ui.icon('alert', 'tone-muted') }} Without JavaScript, a domain in the queue opens its own page, where you decide and move to the next one.</p>
+<p class="triage-nojs">{{ ui.icon('alert') }} Without JavaScript, a domain in the queue opens its own page, where you decide and move to the next one.</p>
+{%- else %}
+{% if filtered %}{{ ui.empty("Nothing here.", "No open domain matches these filters. Clear them to see the whole queue.", "/review", "Show the whole queue") }}
+{%- else %}{{ ui.empty("Nothing here.", "Every review and high domain has a decision. New hits from the certificate stream land here within minutes.", "/domains?status=open", "Browse open domains") }}{% endif %}
+{%- if ev %}
+<div class="triage triage--alone" data-triage data-total="0"><div class="triage-pane" data-pane>{{ evidence_pane(ev, statuses) }}</div></div>
+{%- endif %}
+{%- endif %}
 {% endblock %}
 {% block scripts %}<script src="{{ asset('triage.js') }}" defer></script>{% endblock %}
