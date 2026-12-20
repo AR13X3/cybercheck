@@ -606,9 +606,11 @@ def test_base_renders_when_the_status_query_fails(monkeypatch):
     r = client(LOCAL).get("/review")
     assert r.status_code == 200, r.text
     assert any("ai_today" in s for s, _ in c.sql)                    # it was tried
-    bar = r.text[r.text.index('id="cc-status"'):r.text.index("</ul>")]
+    st = r.text.index('id="cc-status"')
+    bar = r.text[st:r.text.index("</ul>", st)]
     assert bar.count('class="seg-value">unknown<') == 6 and "seg--muted" in bar
-    assert 'aria-current="page"' in r.text and ">Review<" in r.text
+    assert 'aria-current="page"' in r.text and ">Review queue<" in r.text
+    assert 'data-health-summary data-tip="Status unknown">Status unknown<' in r.text
     j = client(LOCAL).get("/api/status").json()
     assert j["ok"] is False and all(s["value"] == "unknown" for s in j["segments"])
 
@@ -688,6 +690,7 @@ def test_status_line_text_is_escaped(conn):
 
 def test_nav_active_state():
     assert common.nav_active("/", "/") and not common.nav_active("/review", "/")
+    assert common.nav_active("/live/list", "/")                          # the hits lists belong to the overview
     assert common.nav_active("/domain/5", "/domains") and common.nav_active("/reports/7", "/reports")
     assert not common.nav_active("/reviewer", "/review") and not common.nav_active("", "/review")
 

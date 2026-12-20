@@ -1,464 +1,788 @@
-/* Triage pages: /review (two-pane queue + evidence), /domain/<id> (evidence first), /domains (sortable list).
-   Calm glass on charcoal, like the rest of the dashboard (docs/UI.md): translucent fills, faint edges, generous
-   radii, light type, colour only where it means something. Uses the tokens and components of app.css.
-   No inline styles anywhere (CSP style-src 'self'), and no CSS image references: icons come from the sprite in base.html. */
+/* Triage pages: /review (the queue beside the evidence), /domain/<id> (one domain in full) and /domains (decision
+   tiles and the sortable list). Built from app.css: panels, tiles, pills, strips; this file holds only what is
+   theirs. Orange marks the current queue row, high tier, live and phishing. No inline styles and
+   no image references (CSP): icons come from the sprite in base.html. */
 
-/* ---- shared evidence pieces --------------------------------------------------------------------------- */
-.ev-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; }
-.ev-meta { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-13); font-weight: 300; }
-.ev-brand, .ai-brand { color: var(--text); font-weight: 400; }
-.ev-brand-l { color: var(--muted); font-size: var(--fs-12); margin-left: 4px; }
-.ev-none { font-size: var(--fs-13); margin: 0; }
-.ev-idn, .dom-idn { margin: 4px 0 0; font-size: var(--fs-13); color: var(--muted); }
-.ev-idn .dom, .dom-idn .dom { color: var(--amber); }
+/* ---- shared pieces ------------------------------------------------------------------------------------------ */
+/* a score's band is the weight of its number: strong evidence (80 and up) is bold, weak (below 50) is muted */
+.n--red { color: var(--text); font-weight: 600; }
+.n--amber { color: var(--text); font-weight: 500; }
+.n--muted { color: var(--muted); font-weight: 400; }
+.score-tile {
+  display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; width: 64px; height: 52px;
+  border: 1px solid var(--line-2); border-radius: var(--radius);
+}
+.score-tile-n { font-size: 20px; line-height: 24px; letter-spacing: -.025em; }
+.score-tile-l { color: var(--muted); font-size: var(--fs-11); line-height: 14px; }
 
-/* the exact spelling, in monospace, under the light headline (rn/m and l/1 look-alikes) */
-.exact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 0; font-size: var(--fs-12); }
-.exact-l { color: var(--muted); }
+/* the exact spelling: monospace, so rn/m, l/1 and 0/o look-alikes cannot hide */
+.ev-names { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px; }
+.ev-names > p { max-width: 100%; margin: 0; color: var(--muted); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.ev-names .dom { color: var(--text); font-family: var(--mono); font-size: var(--fs-12); font-weight: 400; }
+.exact { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 28px; }
 .exact .dom--exact {
-  color: var(--text); background: var(--glass-2); border: 1px solid var(--stroke); border-radius: 8px; padding: 2px 8px;
-  font-size: var(--fs-12); overflow-wrap: anywhere;
+  min-width: 0; padding: 2px 8px; border-radius: 6px; background: var(--surface-3); letter-spacing: .02em; overflow-wrap: anywhere;
 }
-
-.ev-grid { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); margin-bottom: var(--gap); }
-.ev-main, .ev-side { min-width: 0; }
-.ev-side > .panel:last-child { margin-bottom: 0; }
-@media (max-width: 1279.98px) { .page-review .ev-grid { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 1099.98px) { .ev-grid { grid-template-columns: minmax(0, 1fr); } }
-/* phones: the desktop capture full width, the mobile one under it */
-@media (max-width: 599.98px) {
-  .ev-shots.ev-shots--two { grid-template-columns: minmax(0, 1fr); }
-  .ev-shots.ev-shots--two > .frame--phone { justify-self: center; width: min(100%, 250px); }
-}
-
-/* screenshots: a large rounded browser-style frame, the mobile capture in a phone-shaped one beside it */
-.ev-shots { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.ev-shots--two { grid-template-columns: minmax(0, 1fr) minmax(130px, 28%); }
-.frame {
-  min-width: 0; padding: 8px 8px 4px; border-radius: var(--radius-lg); border: 1px solid var(--stroke);
-  background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .02));
-}
-.frame-bar { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 6px 8px; }
-.frame-dots { display: inline-flex; gap: 5px; flex: none; }
-.frame-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .14); }
-.frame-url {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center;
-  font-size: var(--fs-11); color: var(--muted); background: rgba(0, 0, 0, .18); border-radius: var(--radius-pill); padding: 3px 12px;
-}
-.frame .shot-frame, .frame .shot-frame--mobile { max-width: none; }
-.frame .shot-link { border: 0; border-radius: 14px; max-height: 68vh; overflow: hidden; background: #0d0e0f; }
-.frame .shot-frame figcaption { margin: 0; padding: 8px 6px 4px; font-size: var(--fs-12); }
-.frame--phone { padding: 8px 8px 4px; border-radius: 30px; }
-.frame--phone .shot-link { border-radius: 22px; }
-.ev-url { margin: 12px 2px 0; font-size: var(--fs-12); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; max-width: none; }
-.ev-url-l { color: var(--muted); }
-.ev-title-text { color: var(--text); overflow-wrap: anywhere; }
-.ev-noshot {
-  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 40px 22px; text-align: center;
-  border-radius: var(--radius-lg); border: 1px solid var(--stroke);
-  background: radial-gradient(60% 70% at 50% 0%, rgba(255, 255, 255, .05), transparent 70%), var(--glass);
-}
-.ev-noshot .badge { margin-bottom: 8px; }
-.ev-noshot-title { font-size: var(--fs-18); font-weight: 300; margin: 0 auto 4px; color: var(--text); }
-.ev-noshot p { margin-left: auto; margin-right: auto; max-width: 56ch; }
-.ev-noshot .mono { overflow-wrap: anywhere; color: var(--text); font-size: var(--fs-12); }
-
-/* AI panels: violet means AI (always with the word "AI" or the spark) */
-.panel--ai { background: radial-gradient(120% 90% at 0% 0%, rgba(167, 155, 255, .09), transparent 60%), var(--glass); }
-.panel--ai > .panel-head .panel-title::before {
-  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 10px; border-radius: 50%; vertical-align: 2px;
-  background: var(--violet); box-shadow: 0 0 10px rgba(167, 155, 255, .8);
-}
-.ai-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.ai-head-text { min-width: 0; }
-.ai-name { margin: 0; font-size: var(--fs-22); font-weight: 300; line-height: 1.15; letter-spacing: -.01em; }
-.ai-name .of { font-size: var(--fs-13); vertical-align: 0; margin-left: .4em; }
-.ai-name--none { color: var(--muted); font-size: var(--fs-18); }
-.ai-sub { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-13); }
-.ai-why {
-  margin: 14px 0 0; padding: 12px 14px; border-radius: 14px; background: rgba(167, 155, 255, .06); border: 1px solid rgba(167, 155, 255, .16);
-  color: var(--text); font-size: var(--fs-14); line-height: 1.6; overflow-wrap: anywhere; max-width: none;
-}
-.ai-verdict > .ev-none { margin-top: 12px; }
-
-/* what the page asks for */
-.asks { list-style: none; margin: 0; padding: 0; display: grid; }
-.ask { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--stroke-2); font-size: var(--fs-14); }
-.ask:first-child { padding-top: 0; }
-.ask:last-child { border-bottom: 0; padding-bottom: 0; }
-.ask-ico { width: 16px; height: 16px; }
-.ask--red .ask-ico { color: var(--red); }
-.ask--amber .ask-ico { color: var(--amber); }
-.ask-label { font-weight: 400; }
-.ask-src { margin-left: auto; color: var(--muted); font-size: var(--fs-12); white-space: nowrap; }
-.ev-none--ok { display: flex; align-items: center; gap: 10px; color: var(--muted); }
-.ask-ico--ok { color: var(--green); }
-
-/* combined score: a small gauge ring next to the points that make it up */
-.score { display: flex; align-items: flex-start; gap: 18px; min-width: 0; }
-.score .gauge { flex: none; }
-.score-list { flex: 1 1 auto; min-width: 0; }
-.score-list > .ev-none { padding-top: 14px; }
-table.points { border: 0; margin: 0; background: transparent; font-size: var(--fs-13); }
-table.points td { padding: 6px 4px; border-bottom: 1px dashed var(--stroke-2); }
-table.points tr:hover > td { background: transparent; }
-table.points td.num { width: 3.4em; white-space: nowrap; color: var(--amber); font-weight: 300; font-size: var(--fs-14); }
-table.points td.pts--neg { color: var(--teal); }
-table.points .points-total td { border-bottom: 0; color: var(--text); padding-top: 8px; }
-table.points .points-total td.num { color: var(--text); }
-table.points td.sans { font-size: var(--fs-13); }
-@media (max-width: 419.98px) { .score { flex-direction: column; align-items: center; } .score-list { width: 100%; } }
-
-.bl-state { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: var(--fs-14); }
-.bl-ico { width: 16px; height: 16px; margin-top: 2px; }
-.bl-scope { margin: 10px 0 0; color: var(--muted); font-size: var(--fs-13); }
-.bl-scope .dom { color: var(--text); }
-.bl-form { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.bl-form .field { margin: 0; flex: 1 1 220px; }
-.hosts { list-style: none; margin: 0; padding: 0; display: grid; }
-.hosts li { font-size: var(--fs-13); padding: 6px 0; border-bottom: 1px dashed var(--stroke-2); max-width: none; }
-.hosts li:last-child { border-bottom: 0; }
-.hosts + p { margin: 8px 0 0; font-size: var(--fs-12); }
-.ev-triage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; font-size: var(--fs-13); }
-.ev-triage .ico { width: 14px; height: 14px; }
+.exact-l { flex: none; }
+.exact-pair { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }     /* the copy button stays beside the name */
+.ev-seen-more { white-space: nowrap; }
+.exact-copy.icon-btn { margin-left: -4px; background: transparent; border-color: transparent; color: var(--muted); }
+.exact-copy.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.exact-copy .ico { width: 14px; height: 14px; }
+.ev-none { margin: 0; }
 .notes { white-space: pre-wrap; }
 
-/* ---- decision form: a glass bar of pill buttons -------------------------------------------------------- */
+.ev-signals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 0; list-style: none; }
+.ev-signals .pill--muted { padding-right: 2px; }
+/* what is still missing, with the reason: one strip in place of an empty box for each */
+.ev-missing {
+  max-width: none; margin: 0 0 var(--gap); padding: 9px 17px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ev-missing-l { color: var(--text); font-weight: 500; }
+.ev-missing .mono { color: var(--text); font-size: var(--fs-12); }
+@media (max-width: 599.98px) { .ev-missing { padding: 8px 13px; } .verdict { padding: 12px; } }     /* on the panels' edge */
+
+/* the AI verdict: its badge, how sure it is and the brand on one line, then the explanation */
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.ai-name { margin: 0; font-size: var(--fs-14); font-weight: 600; }
+.ai-sub { margin: 0; color: var(--muted); font-size: var(--fs-12); }
+.ai-why { margin: 10px 0 0; overflow-wrap: anywhere; }
+.ai-verdict > .ev-none { margin-top: 10px; }
+
+/* what the page asks for: one strip a request; credentials carry the orange triangle */
+.asks { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ask {
+  display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 4px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); --cut: var(--surface-2);
+}
+.ask-ico { width: 14px; height: 14px; }
+.ask--red .ask-ico { color: var(--accent); }
+.ask-label { font-weight: 500; }
+.ask-src { margin-left: auto; color: var(--muted); font-size: var(--fs-12); white-space: nowrap; }
+/* a decided domain no longer asks for a look, so its marks are ink: on its own page, in the pane and in the list */
+.is-decided :is(.pill-glyph, .ask-ico) { color: var(--ink); }
+.ev-none--ok { display: flex; align-items: center; gap: 9px; color: var(--muted); }
+.ask-ico--ok { flex: none; color: var(--green); }
+
+/* points that add up to a score: a small ledger, not strips, with the total as its last line */
+table.points { margin: 0; border-spacing: 0; }
+table.points td { padding: 5px 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+table.points tr:hover > td { background: none; }
+table.points td.num { width: 3.2em; padding-right: 12px; white-space: nowrap; font-weight: 500; }
+table.points td.pts--neg { color: var(--muted); }
+table.points .points-total td { padding: 7px 0 0; border-bottom: 0; }
+table.points .points-total td.num { padding-right: 12px; }
+
+.bl-state { display: flex; align-items: center; gap: 9px; margin: 0; }
+.bl-ico { width: 14px; height: 14px; }
+.bl-scope { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.bl-scope-l, .bl-scope .dom { color: var(--text); }
+.bl-why { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-12); }
+.bl-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.bl-form .field { flex: 1 1 220px; margin: 0; }
+.hosts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.hosts li { font-weight: 400; overflow-wrap: anywhere; }
+.hosts-more { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-12); }
+
+/* screenshots: the desktop capture in a light browser frame with the final URL in its address bar, the mobile one in
+   a phone-shaped frame beside it */
+.ev-shots { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.ev-shots--two { grid-template-columns: minmax(0, 1fr) minmax(120px, 24%); }
+.frame { min-width: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface-2); }
+.frame-bar { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line-2); }
+.frame-dots { display: inline-flex; flex: none; gap: 5px; }
+.frame-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+/* the whole address, however long: it wraps instead of hiding its end, which is where a phishing URL tells */
+.frame-url {
+  flex: 1 1 auto; min-width: 0; padding: 2px 10px; border-radius: 6px; background: var(--surface); font: 400 var(--fs-12)/18px var(--mono);
+  overflow-wrap: anywhere;
+}
+.frame .shot-frame, .frame .shot-frame--mobile { max-width: none; }
+.frame .shot-link { max-height: 60vh; border: 0; border-radius: 0; background: var(--surface); }
+.frame .shot-frame figcaption { margin: 0; padding: 5px 12px; border-top: 1px solid var(--line-2); }
+.frame--phone { border-radius: 18px; }
+.ev-page-title { margin: 10px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 599.98px) {
+  .ev-shots.ev-shots--two { grid-template-columns: minmax(0, 1fr); }
+  .ev-shots.ev-shots--two > .frame--phone { justify-self: center; width: min(100%, 240px); }
+}
+
+/* ---- the decision bar ---------------------------------------------------------------------------------------- */
+/* One line: the note, the routine decisions in white, then Confirm phishing in ink, set a little apart so a quick
+   click on a routine button never lands on it. It sticks to the top edge while the evidence scrolls under it; on
+   phones it sits at the bottom of the screen, where the thumb is. */
 .decision {
-  display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; padding: 14px 16px; margin: 0 0 var(--gap);
-  background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius-lg);
+  position: sticky; top: var(--top-h); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  margin: 0 0 var(--gap); padding: 8px 8px 8px 14px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--surface);
+  box-shadow: 0 calc(-1 * var(--top-h)) 0 var(--surface);   /* nothing shows between the bar and the window's edge */
 }
-.decision-note { flex: 1 1 260px; margin: 0; }
-.decision-note label { margin-bottom: 6px; padding-left: 14px; }
-.decision-note .input { border-radius: var(--radius-pill); min-height: 42px; padding: 0 18px; background: rgba(0, 0, 0, .18); }
-.decision-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.decision-buttons .btn { min-height: 42px; padding: 0 18px; font-size: var(--fs-13); }
-.decision-state { flex: 1 0 100%; margin: 0 0 2px; font-size: var(--fs-13); color: var(--muted); }
-.decision-official { flex: 1 0 100%; margin: 0; display: flex; align-items: flex-start; gap: 8px; }
-.decision-official .ico { width: 16px; height: 16px; flex: none; margin-top: 1px; }
-.decision-help { flex: 1 0 100%; font-size: var(--fs-12); color: var(--muted); padding-left: 14px; }
-.decision-help summary { display: inline-block; padding: 2px 0; }
-.decision-help dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 4px; }
-.decision-help dt { color: var(--text); }
-.decision-help dd { margin: 0; font-size: var(--fs-13); }
-@media (max-width: 559.98px) { .decision-help dl { grid-template-columns: minmax(0, 1fr); } .decision-help dd { margin-bottom: 6px; } }
+.decision-note { position: relative; display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; }
+.decision-note label { color: var(--muted); font-size: var(--fs-12); }
+.decision-note .input { flex: 1 1 auto; width: 100%; min-width: 0; padding-right: 34px; }
+.decision-key { position: absolute; right: 8px; pointer-events: none; }
+.decision-note:focus-within .decision-key, html:not(.js) .decision-key { display: none; }
+.decision-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.decision-buttons .btn--confirm { margin-left: 8px; }
+.decision-official { display: flex; flex: 1 0 100%; gap: 8px; margin: 0; max-width: none; }
+.decision-official .ico { width: 14px; height: 14px; margin-top: 2px; color: var(--ink); }
+@media (hover: none) { .decision-key { display: none; } .decision-note .input { padding-right: 10px; } }
 
-/* Confirm phishing is red-tinted glass (not a solid fill; 10 % keeps the red label at 4.6:1); false positive and benign are plain glass. Each has a
-   small shape before its label (triangle, check, shield, ring); while a decision is saving the spinner from
-   app.css takes the same place. */
-.decision .btn--confirm { background: rgba(255, 107, 107, .10); border-color: var(--red-line); color: var(--red); font-weight: 500; }
-.decision .btn--confirm:hover { background: rgba(255, 107, 107, .22); border-color: rgba(255, 107, 107, .6); color: #ff8a8a; }
-.decision .btn--confirm:disabled:hover { background: rgba(255, 107, 107, .10); border-color: var(--red-line); color: var(--red); }
-.decision-buttons .btn:not(.is-loading)::before { content: ""; flex: none; }
-.decision-buttons .btn--confirm:not(.is-loading)::before {
-  width: 12px; height: 11px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-.decision-buttons .btn--fp:not(.is-loading)::before {
-  width: 10px; height: 5px; margin: -3px 1px 0; border: solid var(--teal); border-width: 0 0 2px 2px; transform: rotate(-45deg);
-}
-.decision-buttons .btn--benign:not(.is-loading)::before {
-  width: 11px; height: 12px; background: var(--green); clip-path: polygon(50% 0, 100% 18%, 100% 55%, 50% 100%, 0 55%, 0 18%);
-}
-.decision-buttons .btn--reopen:not(.is-loading)::before { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.6px var(--muted); }
+/* "Which decision fits?": a quiet link under the bar; its chevron turns while the answers are open */
+.decision-help { margin: -4px 0 var(--gap) 15px; font-size: var(--fs-12); }
+.decision-help summary { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); list-style: none; }
+.decision-help summary::-webkit-details-marker { display: none; }
+.decision-help summary:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.decision-help-ico { width: 12px; height: 12px; transition: transform .15s; }
+.decision-help[open] .decision-help-ico { transform: rotate(180deg); }
+.decision-help dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 0; }
+.decision-help dt { font-weight: 500; }
+.decision-help dd { margin: 0; color: var(--muted); }
+@media (pointer: coarse), (max-width: 899.98px) { .decision-help { margin-left: 0; } .decision-help summary { min-height: 40px; } }
+@media (max-width: 559.98px) { .decision-help dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .decision-help dd { margin-bottom: 6px; } }
 
-/* phones: on the domain page the decision bar is fixed to the bottom of the screen while the evidence scrolls;
-   in the review pane it stays at the top of the selected domain's evidence */
 @media (max-width: 899.98px) {
-  .decision { gap: 8px; padding: 12px; }
-  .decision-note { flex: 1 0 100%; }
-  .decision-note .input { font-size: 16px; }          /* iOS does not zoom into a 16px field */
-  .decision-buttons { flex: 1 0 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .decision-buttons .btn { white-space: normal; text-align: center; line-height: 1.2; padding: 4px 8px; min-height: 46px; gap: 6px; }
-  .decision-buttons .decision-state { grid-column: 1 / -1; }
-  .decision-help { display: none; }
-  .page-domain .decision-bar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; border-width: 1px 0 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--surface-2); box-shadow: 0 -18px 40px rgba(0, 0, 0, .35);
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  .decision {
+    position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    border-width: 1px 0 0; border-radius: 0; box-shadow: none;
   }
-  .page-domain .decision-bar .decision-note label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .page-domain main { padding-bottom: 180px; }
-  .page-domain .toasts { bottom: 160px; }
+  .decision-note, .decision-buttons { flex: 1 0 100%; }
+  .decision-note .input { font-size: 16px; }                 /* 16 px: iOS does not zoom into the field */
+  .decision-buttons { gap: 6px; }
+  .decision-key, .decision-buttons .btn-kbd { display: none; }        /* the width goes to the words */
+  .decision-note .input { padding-right: 10px; }
+  .decision-buttons .btn { flex: 1 1 auto; min-height: 44px; padding: 0 6px; }
+  .decision-buttons .btn--confirm { margin-left: 0; }
+  /* a button for the decision already made does nothing: on a phone it gives its place back (an official
+     domain's disabled Confirm stays, its note says why) */
+  .decision-buttons .btn:disabled:not([aria-describedby]) { display: none; }
+  /* the bar covers the end of the page, so the page ends that much later: more for a decided domain (its state takes
+     a line) and more again for an official one (its note does) */
+  .page-domain main, .page-review main { padding-bottom: 152px; }
+  :is(.page-domain, .page-review):has(.decision-official) main { padding-bottom: 214px; }
+  .page-domain .toasts, .page-review .toasts { bottom: 116px; }
+  html:has(.page-domain, .page-review) { scroll-padding-bottom: 116px; }      /* a row chosen with the keyboard stops above the bar */
+  html:has(.decision-official) { scroll-padding-bottom: 178px; }
 }
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  @media (max-width: 899.98px) {
-    .page-domain .decision-bar {
-      background: rgba(36, 39, 40, .82); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.2); backdrop-filter: blur(var(--blur)) saturate(1.2);
-    }
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .page-domain .decision-bar { background: var(--surface-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (max-width: 379.98px) {                                 /* Confirm phishing takes a row of its own there */
+  html:has(.page-domain) { scroll-padding-bottom: 178px; }
+  .page-domain main { padding-bottom: 196px; }
+  .page-domain:has(.decision-official) main { padding-bottom: 246px; }
+  .page-domain .toasts { bottom: 166px; }
 }
 
-/* ---- /review: filter pills, then two panes -------------------------------------------------------------- */
-.head-stats { display: flex; flex-wrap: wrap; gap: 14px 34px; align-items: flex-end; }
-.head-stats .stat { min-width: 84px; }
-.triage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin: 0 0 var(--gap); }
-.triage-bar .filterbar { margin: 0; gap: 8px 14px; }
-.filterbar-actions { display: inline-flex; gap: 6px; align-items: center; }
-/* the filter pills here are a little taller than app.css's 32 px */
-.triage-bar select.fpill-select, .domains-filters select.fpill-select { min-height: 34px; }
-@media (max-width: 899.98px), (pointer: coarse) {
-  .triage-bar select.fpill-select, .domains-filters select.fpill-select { min-height: 40px; }
+/* ---- /review ------------------------------------------------------------------------------------------------- */
+/* One frame of hairlines: under the head (title, quick filters, Filters), between the queue and the case, and over the
+   foot (how long the queue is; the decision). On wide screens head, queue and foot keep their place, and a case is laid
+   out to fit between them. --head and --foot: how tall the head and the foot are; --first: the window under the head;
+   --queue: how wide the queue is. It keeps its 340 px as long as it can: that is what long hostnames need to stay on one line */
+@media (min-width: 900px) {
+  .page-review {
+    --head: 68px; --foot: 61px; --first: calc(100dvh - 2 * var(--frame-pad) - var(--head));
+    --main: calc(min(100vw, var(--page-w)) - 2 * var(--frame-pad) - var(--side-w)); --queue: clamp(280px, .56 * var(--main) - 172px, 340px);
+  }
+  .page-review main { padding-bottom: 0; overflow: clip; }
+  .page-review .page-head {
+    position: sticky; top: var(--frame-pad); z-index: 8; flex-wrap: nowrap; min-height: var(--head); margin: 0 calc(-1 * var(--pad-x)); padding: 0 var(--pad-x);
+    border-bottom: 1px solid var(--line); background: var(--surface);
+    box-shadow: 0 calc(-1 * var(--frame-pad)) 0 var(--surface);       /* nothing shows between the head and the window's edge */
+  }
+  html:has(.page-review) { scroll-padding: 88px 0 80px; }
+  /* a message stands in the queue's foot, over the count and the keys: never on the evidence, a decision or its note */
+  .page-review .toasts {
+    left: calc(max(0px, (100vw - var(--page-w)) / 2) + var(--frame-pad) + var(--side-w) + 9px); right: auto; bottom: calc(var(--frame-pad) + 5px); width: calc(var(--queue) - 16px);
+  }
+  .page-review .toast { min-height: 46px; padding-block: 4px; font-size: var(--fs-12); line-height: 18px; overflow-wrap: anywhere; }
 }
-.triage-keys { margin: 0; color: var(--muted); font-size: var(--fs-12); }
+/* a laptop's window: the frame gives a few pixels to the picture */
+@media (min-width: 900px) and (max-height: 719.98px) { .page-review { --head: 60px; --foot: 57px; } }
+@media (min-width: 900px) and (pointer: coarse) { .page-review { --foot: 69px; } }      /* the buttons are 8 px taller there */
+@media (min-width: 900px) and (max-height: 719.98px) and (pointer: coarse) { .page-review { --foot: 65px; } }
+.page-review main > .empty { margin: 96px 0; background: none; }
 
-.triage { display: grid; gap: var(--gap); grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; }
-.triage-queue {
-  position: sticky; top: calc(var(--top-h) + 14px); max-height: calc(100vh - var(--top-h) - 28px);
-  display: flex; flex-direction: column; min-width: 0; padding: 6px; background: var(--glass); border: 1px solid var(--stroke);
-  border-radius: var(--radius-lg);
+/* quick filters: each switches on and off by itself, so an active one carries a cross */
+.page-review .page-actions { min-width: 0; }
+.quick { flex: none; }
+.quick .stat-val { font-variant-numeric: tabular-nums; }
+.quick .is-active .stat-val { color: inherit; }
+.quick-off { width: 10px; height: 10px; margin-right: -3px; color: var(--muted); }
+/* the other filters and the order: a small sheet under its button, which says what is set in there */
+.filters-menu { position: relative; min-width: 0; }
+.filters-menu > summary { list-style: none; max-width: 260px; }
+@media (min-width: 900px) and (pointer: fine) { .page-review .filters-menu > summary, .triage-filters select.fpill-select { min-height: 32px; } }      /* a finger gets app.css's 40 px */
+.filters-menu > summary::-webkit-details-marker { display: none; }
+.filters-menu > summary .ico { width: 14px; height: 14px; color: var(--muted); }
+.filters-menu[open] > summary { background: var(--surface-4); }
+.filters-l { overflow: hidden; line-height: 18px; text-overflow: ellipsis; }
+.filters-n { display: none; min-width: 16px; padding: 0 4px; border-radius: 5px; background: var(--ink); color: var(--on-ink); font-size: var(--fs-11); line-height: 16px; text-align: center; }
+.triage-filters {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; display: grid; gap: 8px; width: min(320px, calc(100vw - 32px)); padding: 16px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop);
 }
-.triage-pane { min-width: 0; }
-.triage-nojs { display: flex; align-items: center; gap: 8px; margin-top: var(--gap); font-size: var(--fs-13); }
-.triage-nojs .ico { width: 16px; height: 16px; }
+.triage-filters .fpill { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+.triage-filters .fpill-ctl { display: flex; }
+.triage-filters select.fpill-select { width: 100%; max-width: none; }
+#qf-sort:has(> option:not(:first-child):checked) { border-color: var(--ink); }     /* another order than the usual one is set too */
+.filters-foot { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 8px; }
+.filters-clear-in { display: none; }                            /* on phones, where the head has no room for Clear */
+
+/* the queue's text lines up with the page title, the case's with its own edge 32 px from the line */
+.triage { display: grid; grid-template-columns: var(--queue) minmax(0, 1fr); align-items: start; margin: 0 calc(-1 * var(--pad-x)); }
+.triage--alone { grid-template-columns: minmax(0, 1fr); }
+.empty + .triage--alone { border-top: 1px solid var(--line); }
+.triage-queue { position: sticky; top: calc(var(--frame-pad) + var(--head)); display: flex; flex-direction: column; height: var(--first); }
+.triage-pane { min-width: 0; min-height: var(--first); border-left: 1px solid var(--line); }
+.triage--alone > .triage-pane { border-left: 0; }
+.triage-nojs { display: flex; align-items: center; gap: 8px; margin: 0 calc(-1 * var(--pad-x)); padding: 12px var(--pad-x); border-top: 1px solid var(--line); color: var(--muted); }
 .js .triage-nojs { display: none; }
 
-.queue-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 12px 12px 8px; }
-.queue-title { margin: 0; font-size: var(--fs-15); font-weight: 400; }
-.queue-count { margin: 0; color: var(--muted); font-size: var(--fs-12); }
-.triage-queue > .empty { margin: 6px; border: 0; background: transparent; }
+/* how long the queue is, and the two keys: the list's foot, level with the decision beside it */
+.queue-head { order: 1; display: flex; align-items: center; gap: 8px; height: var(--foot); padding: 0 18px 0 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-12); }
+.queue-head > h2 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.queue-head > p { margin: 0; white-space: nowrap; }
+.queue-count::first-letter { text-transform: uppercase; }
+.queue-head > .queue-keys { margin-left: auto; }
+@media (hover: none), (max-width: 899.98px) { .queue-keys { display: none; } }
 
-/* queue items: the table is drawn as a list of rounded glass rows; the selected one glows teal */
-.queue-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 0; border-radius: 16px; margin: 0; background: transparent; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent; }
-/* soft edges where the list scrolls under the panel's head and foot, instead of rows cut in half */
-.queue-wrap {
-  padding: 6px 0 22px;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 26px), transparent);
-  mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 26px), transparent);
+/* two lines a row: the hostname, then one muted line that ends in the score, so the scores read as a column. The domain
+   on screen is a grey strip with a short orange edge */
+.queue-wrap { flex: 1 1 0; min-height: 0; padding: 16px 6px 12px 12px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 36px 0 12px; }
+.queue-wrap:focus-visible { outline-offset: -2px; }
+table.queue, table.queue > tbody { display: block; margin: 0; }
+table.queue > tbody > tr { position: relative; display: grid; border-radius: var(--radius-sm); transition: background-color .12s; }
+table.queue > tbody > tr[data-id] { grid-template-columns: minmax(0, 1fr) auto 24px; column-gap: 8px; align-items: baseline; padding: 8px 12px; }
+table.queue > tbody > tr > :is(td, th) { display: block; min-width: 0; padding: 0; background: none; color: var(--muted); font-size: var(--fs-12); line-height: 18px; white-space: nowrap; }
+table.queue > tbody > tr[data-id]:hover { background: var(--surface-2); }
+table.queue > tbody > tr[data-id]:has(a[aria-current="true"]) { background: var(--surface-3); }
+table.queue > tbody > tr:has(a[aria-current="true"])::before {
+  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; z-index: 1; width: 2px; border-radius: 1px; background: var(--accent);
 }
-table.queue, table.queue > tbody { display: block; border: 0; margin: 0; background: transparent; }
-table.queue > tbody { display: flex; flex-direction: column; gap: 2px; }
-table.queue > tbody > tr {
-  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 12px;
-  border-radius: 16px; border: 1px solid transparent; transition: background-color .15s, border-color .15s, box-shadow .15s;
-}
-table.queue > tbody > tr > td { display: block; padding: 0; border: 0; background: transparent; min-width: 0; }
-table.queue > tbody > tr:hover { background: var(--glass-2); }
-table.queue tbody tr:hover > td { background: transparent; }
-table.queue > tbody > tr:has(a[aria-current="true"]) {
-  background: radial-gradient(130% 160% at 0% 50%, rgba(47, 211, 167, .17), transparent 65%), var(--glass-2);
-  border-color: var(--teal-line); box-shadow: 0 0 26px -10px rgba(47, 211, 167, .55);
-}
-table.queue tr.is-leaving { opacity: .35; }
-td.q-score { text-align: left; }
-.q-link { display: block; color: var(--text); text-decoration: none; font-size: var(--fs-14); font-weight: 400; line-height: 1.3; overflow-wrap: anywhere; }
-.q-link:hover { color: var(--teal-hi); }
-.q-link[aria-current="true"] { color: var(--teal-hi); }
-.q-link:focus-visible { outline-offset: 4px; border-radius: 6px; }
-.q-main .dom-alt { margin-top: 2px; }
-.q-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
-.q-meta .pill { min-height: 20px; line-height: 18px; padding: 0 8px; font-size: var(--fs-11); }
-.q-brand { color: var(--muted); font-size: var(--fs-12); margin-left: 2px; }
-td.q-seen { font-size: var(--fs-11); text-align: right; padding-top: 2px; }
+/* the tier stays at the top of the list while its domains scroll under it, then with a hairline */
+table.queue > tbody > tr.q-group { position: sticky; top: -33px; z-index: 2; margin: 0 -6px 0 -12px; border-radius: 0; background: var(--surface); container-type: scroll-state; }
+table.queue > tbody > tr.q-group:first-child { margin-top: -16px; }
+table.queue > tbody > tr.q-group > th { position: static; padding: 25px 24px 8px; color: var(--text); font-weight: 500; }
+@container scroll-state(stuck: top) { table.queue > tbody > tr.q-group > th { box-shadow: 0 1px 0 var(--line); } }
+tr.q-group:not(:has(+ tr[data-id])) { display: none; }          /* the last domain of a tier has a decision */
+table.queue > tbody > tr > td.q-main { grid-column: 1 / -1; margin-right: -8px; white-space: normal; }      /* the room a long hostname needs to stay on one line */
+/* the link covers the whole row (one big target); its focus ring is drawn on the row. The row on screen is marked already,
+   so with j and k, where the focus goes with it, the ring is a thin grey one under the orange edge */
+.q-link { font-size: var(--fs-13); line-height: 20px; letter-spacing: -.01em; }
+.q-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.q-link:focus-visible { outline: none; }
+.q-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.q-link[aria-current="true"]:focus-visible::after { outline: 1px solid var(--control); outline-offset: -1px; }
+.q-link > .host-reg { text-decoration: inherit; }               /* a hover underlines the whole name: the line does not reach an inline block by itself */
+/* a hostname: what stands before the registered domain is muted, and the registered domain, the part that tells, keeps
+   together: it takes a line of its own before it breaks, and is never cut off */
+.host-sub { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.host-reg { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.q-main > .dom-alt::before { color: var(--muted); }
+table.queue td.q-who { overflow: hidden; text-overflow: ellipsis; }
+.q-brand { margin-right: 4px; }
+.q-state > .mark { margin: 0 6px 0 0; }
+table.queue td.q-score { text-align: right; font-variant-numeric: tabular-nums; }
+table.queue td.q-score.n--red, table.queue td.q-score.n--amber { color: var(--text); font-weight: 500; }
 
-/* the score ring (queue rows, evidence head) */
-.ring { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; color: var(--amber); }
-.ring-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.ring-track { stroke: rgba(255, 255, 255, .11); }
-.ring-arc { stroke: currentColor; }
-.ring--red { color: var(--red); } .ring--amber { color: var(--amber); } .ring--teal { color: var(--teal); }
-.ring--red .ring-arc { filter: drop-shadow(0 0 3px rgba(255, 107, 107, .55)); }
-.ring-n { position: relative; color: var(--text); font-size: var(--fs-13); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1; }
+/* ---- the case ---- */
+.evidence { min-width: 0; outline: none; }                     /* it takes the focus after a decision, so the next name is read out; it is no control */
+.evidence.is-loading > :not(.decision) { opacity: .5; transition: opacity .15s; }
+.evidence--empty { padding: 96px 32px; }
+.evidence--empty > .empty { background: none; }
 
-/* the evidence pane */
-.evidence { min-width: 0; outline: none; }
-.evidence:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; border-radius: var(--radius-lg); }
-.evidence.is-loading { opacity: .55; transition: opacity .15s; }
-.evidence--empty { padding-top: 4px; }
-.evidence--empty > .empty { border-radius: var(--radius-lg); border-style: solid; border-color: var(--stroke); padding: 56px 22px; }
-.ev-head { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; justify-content: space-between; margin: 2px 0 16px; }
-.ev-head-text { min-width: 0; flex: 1 1 320px; }
-.ev-title { margin: 0; font-size: var(--fs-28); font-weight: 300; line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.ev-title .dom { font-size: inherit; }
-.ev-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.ev-head-side .ring { width: 60px; height: 60px; }
-.ev-head-side .ring-n { font-size: var(--fs-18); font-weight: 300; }
+/* A column as tall as the window under the head: the words, the picture with the facts beside it, the lines that open, the
+   decision at the foot. The picture takes the height the rest leaves, so a case fits on one screen; what no picture needs
+   stays free over the lines, which keep their place as the decision does. */
+.case { --edge: 32px; --gap: 32px; display: flex; flex-direction: column; min-height: var(--first); padding: 20px var(--pad-x) 0 var(--edge); }
+.case > * { flex: none; }
+.case-head { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.case-name { flex: 1 1 0; min-width: 0; line-height: 28px; }
+/* the copy button follows the last word of the name, on whatever line that is */
+.case-copy { display: inline; white-space: nowrap; }
+.ev-title { display: inline; margin: 0; font-size: var(--fs-18); font-weight: 600; line-height: 24px; letter-spacing: 0; }
+.ev-title .dom { font-size: inherit; font-weight: inherit; letter-spacing: -.01em; white-space: normal; }
+.ev-title .host-reg { display: inline; vertical-align: baseline; }                        /* a long name fills the line its subdomain starts, so "www." never stands alone */
+.case .dom--exact, .case-url { font-variant-ligatures: none; }        /* www and -- stay the letters they are */
+.case-copy > .exact-copy { margin: -4px 4px; vertical-align: middle; }
+.case-also { color: var(--muted); font-size: var(--fs-12); }
+.case-open { margin: 0 -10px 0 12px; }
+.case-open > .btn-kbd { margin-right: 0; opacity: 1; }
+.case-as { flex: 1 0 100%; max-width: none; margin: 2px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.case-as .dom { color: var(--text); }
+.case-sum { max-width: none; margin: 8px 0 0; font-size: var(--fs-15); line-height: 24px; overflow-wrap: anywhere; text-wrap: pretty; }
+.case-verdict { font-weight: 600; }
+.case-ico { width: 15px; height: 15px; margin: -3px 8px 0 0; color: var(--grey); }
+.case-verdict--phishing .case-ico { color: var(--accent); }
+.case-verdict--suspicious .case-ico, .is-decided .case-ico { color: var(--ink); }
+.case-src, .case-why { color: var(--muted); }
+.case-src { font-size: var(--fs-13); white-space: nowrap; }
+.case-why { max-width: 112ch; margin: 2px 0 0; line-height: 20px; overflow-wrap: anywhere; text-wrap: pretty; }
+.case-why .mono { color: var(--text); font-size: var(--fs-12); }
+.case-ink { color: var(--text); }
+
+/* the picture on the left, the facts on the right. What decides how the picture comes out: --bar, the height of the bar over
+   it; --r1 and --r2, its width over its height and that of the mobile one; --sides, the frames' edges and the gap between
+   two. triage.js measures the first three; these are the usual ones */
+.case-body { --bar: 51px; --r1: 1.7; --r2: .5; --ratio: var(--r1); --sides: 2px; display: grid; gap: 0 var(--gap); margin: 18px 0 16px; }
+.case-facts { display: grid; align-content: start; gap: 7px 12px; margin: 0; }
+.case-facts dt { color: var(--muted); font-size: var(--fs-12); line-height: 20px; }
+.case-facts dd { min-width: 0; margin: 0; line-height: 20px; overflow-wrap: anywhere; text-wrap: pretty; }
+/* the mark of a tier or a page state after its word: a triangle, a diamond, a dot or a ring, drawn rather than typed, so a
+   small one stays sharp. Orange for high and live, until the domain is decided */
+.mark { display: inline-block; width: 7px; height: 7px; margin-left: 7px; vertical-align: 1px; background: var(--ink); }
+.mark--high, .mark--blocked { clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+.mark--review { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.mark--live { width: 6px; height: 6px; border-radius: 50%; }
+.mark:is(.mark--high, .mark--live) { background: var(--accent); }
+.is-decided .mark:is(.mark--high, .mark--live) { background: var(--ink); }
+.mark:is(.mark--down, .mark--no_dns, .mark--watch) { border: 1px solid var(--muted); border-radius: 50%; background: none; }
+.mark + .muted { margin-left: 4px; }
+.case-score { font-variant-numeric: tabular-nums; }
+
+/* a picture's frame is exactly as wide as the picture: the words on top of it do not count for the width */
+.case-pics { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.case-pic {
+  display: flex; flex: none; flex-direction: column; max-width: 100%; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface);
+}
+.case-bar { contain: inline-size; flex: none; padding: 7px 12px; border-bottom: 1px solid var(--line-2); background: var(--surface-2); font-size: var(--fs-12); line-height: 18px; }
+.case-bar p { max-width: none; margin: 0; line-height: inherit; }
+.case-bar-top { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.case-title { flex: 1 1 110px; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }     /* beside the date while 110 px are left for it */
+.case-when { flex: none; color: var(--muted); }
+/* the whole address, however long: it wraps instead of hiding its end, which is where a phishing URL tells. Past four lines
+   it scrolls, so it cannot push the picture away */
+.case-url { max-height: 72px; overflow-y: auto; font-family: var(--mono); overflow-wrap: anywhere; }
+.case .shot-frame, .case .shot-link { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; max-width: none; }
+.case .shot-link { border: 0; border-radius: 0; background: none; }
+.case .shot-link:focus-visible { outline: none; }
+.case-pic:has(.shot-link:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }      /* round the frame, which would cut it off inside */
+.case img.shot { flex: 0 1 auto; min-height: 0; max-width: 100%; object-fit: contain; }
+/* A phone's picture is narrow and tall. Shrunk to the height of a laptop's window nobody could read it, so it keeps a width
+   that can be read, shows its top and scrolls in its frame, with the words beside it */
+.case-pic--phone { flex-direction: row-reverse; border-radius: 16px; }
+.case-pic--phone > .case-bar { flex: 1 1 0; min-width: 0; padding: 10px 12px; border: 0; border-left: 1px solid var(--line-2); }
+.case-pic--phone > .shot-frame { flex: none; width: min(264px, 62%); }
+.case-pic--phone .case-bar-top { flex-direction: column; }
+.case-pic--phone .case-title { flex: none; max-width: 100%; white-space: normal; }
+.case-pic--phone .shot-link { overflow-y: auto; }
+.case-pic--phone img.shot { flex: none; width: 100%; }
+
+/* what the score is made of, in place of the picture or in the line that opens */
+.case-score-open > h3 { margin: 0 0 8px; font-size: var(--fs-13); line-height: 20px; }
+.score-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px 40px; }
+.ledger-h { display: flex; gap: 8px; margin: 0; padding: 0 0 5px; border-bottom: 1px solid var(--line); font-size: var(--fs-12); line-height: 18px; }
+.ledger-h > b { font-weight: 500; }
+.ledger ul { margin: 0; padding: 3px 0 0; list-style: none; }
+.ledger > ul:first-child { border-top: 1px solid var(--line); }
+.ledger li { display: grid; grid-template-columns: minmax(0, 1fr) 48px 28px; align-items: baseline; gap: 12px; padding: 2px 0; line-height: 20px; }
+.ledger-why { overflow-wrap: anywhere; }
+.ledger-bar { display: block; align-self: start; width: 100%; height: 3px; margin-top: 9px; border-radius: 2px; background: var(--surface-4); }
+.ledger-bar rect { fill: var(--ink); }
+.ledger-n { margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
+.is-less .ledger-n { color: var(--muted); }
+.is-less .ledger-bar rect { fill: var(--faint); }
+
+/* the lines for what is rarely needed: the result stands on the line, the detail opens */
+.folds { display: flex; flex-wrap: wrap; gap: 0 36px; padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--fs-12); }
+.fold { flex: 0 1 auto; min-width: 0; padding: 7px 0; line-height: 20px; }
+.fold--wide { flex-basis: 100%; }
+.fold h3 { display: inline; margin: 0 6px 0 0; font-size: inherit; font-weight: 500; }
+.fold-r { color: var(--muted); font-size: var(--fs-12); font-weight: 400; letter-spacing: 0; }
+.fold > summary { list-style: none; margin: -7px -8px; padding: 7px 8px; border-radius: var(--radius-sm); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:hover, .fold[open] > summary { background: var(--surface-2); }
+.fold-ico { width: 14px; height: 14px; margin-left: 6px; color: var(--muted); transition: transform .15s; }
+.fold[open] .fold-ico { transform: rotate(180deg); }
+.fold-in { font-size: var(--fs-13); }
+.fold-in .hosts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 4px 40px; }
+@media (max-width: 899.98px), (pointer: coarse) { .fold > summary { padding: 10px 8px; margin: -10px -8px; } .fold { padding: 10px 0; } }      /* 40 px for a finger */
+
+@media (min-width: 900px) {
+  .triage-pane { container: pane / inline-size; }              /* not on phones, where it would hold the fixed decision bar */
+  .case-body {
+    /* --free: the height left for a picture and its bar when every text takes one line; --col: the width the facts leave;
+       --pic: the widest the picture can come out then. --pic-w is the width it has, once triage.js knows */
+    --facts: clamp(224px, 27cqi, 264px); --col: calc(100cqi - var(--edge) - var(--pad-x) - var(--gap) - var(--facts));
+    --free: calc(100dvh - 2 * var(--frame-pad) - var(--head) - var(--foot) - 166px); --low: 0px; --least: 190px;
+    --pic: min(var(--col), max(var(--least), var(--free) - var(--bar) - var(--low)) * var(--ratio) + var(--sides));
+    --tall: calc((var(--pic) - var(--sides)) / var(--ratio) + var(--bar) + 2px);
+    grid-template: auto minmax(0, 1fr) / minmax(0, var(--pic-w, var(--pic))) minmax(0, 1fr);
+  }
+  .case-body > :is(.case-pics, .case-score-open) { grid-area: 1 / 1 / 3 / 2; }
+  .case-body:not(.case-body--shot) { --pic-w: min(var(--pic), 640px); }      /* a sum wider than that tears its points from their reasons */
+  .case-facts--more { margin-top: 7px; }
+  .case-body--shot > .case-facts--key { margin-top: 7px; }        /* level with the page title over the picture */
+  .case-facts > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 0 8px; align-items: baseline; }
+  /* never less than the facts, never more than the picture needs at that width (--tall). A picture is at least --least high:
+     under a very long reason the case is then taller than the window, and scrolls */
+  .case-body--shot { flex: 1 1 auto; min-height: min-content; max-height: var(--tall); }
+  .case-pics { container: pics / size; min-height: min(var(--bar) + var(--low) + min(var(--least), (var(--pic) - var(--sides)) / var(--ratio)) + 2px, var(--tall)); }
+  .case-pic { max-height: 100cqh; }
+  .case img.shot { max-height: calc(100cqh - var(--bar) - var(--low) - 2px); }
+  .case-pic--phone { width: 100%; }
+  .case .case-pic--phone img.shot { max-height: none; }
+  .case-body--phone { --pic: min(var(--col), 460px); --tall: calc(min(264px, .62 * var(--pic)) / var(--r1) + 2px); }
+  .case-body--phone > .case-pics { min-height: min(240px, var(--tall)); }
+
+  /* two pictures stand side by side at one height, the mobile one narrow, with only its age over it */
+  .case-body--two { --ratio: calc(var(--r1) + var(--r2)); --sides: 16px; }
+  @container pics (min-aspect-ratio: 5 / 4) {
+    .case-body--two .case-pic--phone { flex-direction: column; width: auto; }
+    .case-body--two .case-pic--phone > .case-bar { flex: none; min-height: var(--bar); padding: 7px 12px; border-width: 0 0 1px; border-bottom: 1px solid var(--line-2); }
+    .case-body--two .case-pic--phone > .shot-frame { width: auto; }
+    .case-body--two .case-pic--phone .case-url { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .case .case-body--two img.shot { width: auto; max-height: min(100cqh - var(--bar) - 2px, (100cqw - var(--sides)) / var(--ratio)); }
+  }
+
+  /* the lines stand over the decision. What one of them opens lies over the case, on the lines: nothing under it moves, and
+     it stands in the same place on the next domain */
+  .folds { position: relative; margin-top: auto; }
+  .fold-in {
+    position: absolute; right: -8px; bottom: calc(100% + 1px); left: -8px; z-index: 5; max-height: calc(var(--first) - var(--foot) - 150px); padding: 14px 16px; overflow-y: auto;
+    border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop);
+  }
+}
+/* A pane too narrow for that in a window with the height: the mobile picture goes under the other one, which takes the whole
+   width. --low: the least height the mobile one gets, and the gap over it; less of it in a low window */
+@media (min-width: 900px) and (min-height: 800px), (min-width: 900px) and (max-width: 1099.98px) and (min-height: 690px) {
+  @container pane (max-width: 999.98px) {
+    .case-body--two {
+      --ratio: var(--r1); --sides: 2px; --low: var(--under, 172px);
+      --tall: calc((var(--pic) - 2px) / var(--r1) + var(--bar) + 16px + min(264px, .62 * var(--pic)) / var(--r2));
+    }
+    .case-body--two > .case-pics { flex-direction: column; }
+    .case-body--two .case-pic--phone { flex: 0 1 auto; min-height: 0; }
+    .case-body--two .case-pic--phone:not(:has(.case-url)) { max-width: 376px; }      /* only its age stands beside it */
+  }
+}
+@media (min-width: 900px) and (max-width: 1099.98px) and (min-height: 690px) and (max-height: 799.98px) { .case-body--two { --under: 118px; } }
+@media (min-width: 900px) and (max-height: 719.98px) {
+  .case { padding-top: 16px; } .case-sum { margin-top: 6px; } .case-body { margin-top: 16px; }
+  table.queue > tbody > tr.q-group:first-child { margin-top: -20px; }      /* level with the name beside it */
+}
+/* a narrow pane in a low window: that the picture is the newest one goes without saying, and it may come out a little smaller */
+@media (min-width: 900px) and (max-height: 719.98px) { @container pane (max-width: 759.98px) {
+  .case-n { display: none; } .case-body { --least: 174px; margin-bottom: 12px; } .score-sums { row-gap: 10px; }
+} }
+/* a narrow pane: the label stands over its fact, the score and the tier in a pair */
+@container pane (max-width: 759.98px) {
+  .case { --gap: 28px; }
+  .ev-title { font-size: 16px; }
+  .case-body { --facts: clamp(168px, 28cqi, 200px); }
+  .case-facts > div { display: block; }
+  .case-facts dt { line-height: 16px; } .case-facts dd { line-height: 18px; }
+  .case-facts--key { margin-top: 2px; } .case-body--shot > .case-facts--key { margin-top: 9px; }       /* the first label level with the words beside it */
+  .case-facts--key { grid-template-columns: 94px minmax(0, 1fr); column-gap: 14px; }
+  .case-facts--key > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+@container pane (max-width: 619.98px) {
+  .case { --edge: 24px; --gap: 24px; }
+  .ev-title { font-size: var(--fs-15); }
+  .case-also { display: none; }                                  /* the line of the hostnames says how many */
+}
+@media (min-width: 900px) and (max-width: 1023.98px) { .q-link { font-size: var(--fs-12); } }
+
+/* the decision closes the first screen and stays at the window's edge; its line runs on from the queue's foot */
+@media (min-width: 900px) {
+  .case > .decision--end {
+    top: auto; bottom: var(--frame-pad); margin: 0 calc(-1 * var(--pad-x)) 0 calc(-1 * var(--edge)); padding: 12px var(--pad-x) 12px var(--edge);
+    border-width: 1px 0 0; border-color: var(--line); border-radius: 0;
+    box-shadow: 0 var(--frame-pad) 0 var(--surface);          /* nothing shows between the bar and the window's edge */
+  }
+}
+@media (min-width: 900px) and (min-height: 720px) { .case > .decision--end { padding-top: 14px; padding-bottom: 14px; } }
+.decision--end .decision-note { flex: 1 1 130px; max-width: 560px; }
+.decision-note .input:placeholder-shown { text-overflow: ellipsis; }
+.decision--end .decision-buttons { flex-wrap: nowrap; margin-left: auto; }
+/* the decision already made has no button: it would do nothing (an official domain's disabled Confirm stays, its note says why) */
+.decision--end .btn:disabled:not([aria-describedby]) { display: none; }
+.decision-state { display: flex; flex: 1 0 100%; align-items: center; gap: 7px; max-width: none; margin: 0; color: var(--muted); font-size: var(--fs-12); line-height: 18px; }
+.decision-state .ico { width: 14px; height: 14px; color: var(--ink); }
+.decision-state b { color: var(--text); font-weight: 500; }
+.ev-flash { flex: 1 0 100%; }
 .ev-flash:empty { display: none; }
-.ev-flash .flash { margin-bottom: 12px; }
-.page-review .evidence .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 1279.98px) { .page-review .evidence .grid-2 { grid-template-columns: minmax(0, 1fr); } }
+.ev-flash > .flash { margin: 0; }
+/* the note gives way first, then the keys */
+@container pane (max-width: 679.98px) {
+  .decision--end :is(.btn-kbd, .decision-key) { display: none; } .decision--end .decision-note .input { padding-right: 10px; } .decision--end .btn { padding: 0 10px; }
+}
+@container pane (max-width: 579.98px) {
+  .decision--end { gap: 6px; }
+  .decision--end .decision-buttons { gap: 6px; } .decision--end .btn { padding: 0 8px; font-size: var(--fs-12); } .decision--end .btn--confirm { margin-left: 0; }
+}
 
-@media (max-width: 1099.98px) { .triage { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
+@media (max-width: 899.98px), (pointer: coarse) { .case-name { padding: 6px 0; } .case-copy > .exact-copy { margin: -6px 4px; } }      /* level with the touch targets beside them */
 @media (max-width: 899.98px) {
-  .triage { grid-template-columns: minmax(0, 1fr); }
-  .triage-queue { position: static; max-height: none; }
-  .queue-wrap { max-height: 55vh; }
-  .triage-keys { display: none; }
-  .head-stats { gap: 12px 24px; }
-  .ev-title { font-size: var(--fs-22); }
-  .ev-head-side { flex-direction: row-reverse; align-items: center; width: 100%; justify-content: space-between; }
+  /* Filters beside the title, the quick filters under both; the domain to decide first, the queue under it */
+  .page-review .page-actions { display: contents; }
+  .page-review .page-head-main { flex: 1 1 0; }
+  .page-review .quick { order: 1; display: flex; width: 100%; }
+  .quick .tab { flex: 1 1 auto; justify-content: center; }
+  .triage { grid-template-columns: minmax(0, 1fr); margin: 0; }
+  .triage-pane { order: -1; min-height: 0; border: 0; }
+  .triage-queue { position: relative; top: 0; height: auto; border-top: 1px solid var(--line); }
+  .queue-head { order: 0; height: auto; padding: 18px 0 2px; border: 0; align-items: baseline; }
+  .queue-head > h2 { position: static; width: auto; height: auto; clip-path: none; color: var(--text); font-size: var(--fs-14); }
+  .queue-wrap { max-height: 72vh; margin: 0 -12px; flex: none; padding: 4px 0 0; }      /* 300 rows stay in their own box, the page stays short */
+  table.queue > tbody > tr.q-group { top: -8px; margin: 0; }
+  table.queue > tbody > tr.q-group:first-child { margin-top: -4px; }
+  table.queue > tbody > tr.q-group > th { padding: 12px 12px 8px; }
+  .case { --edge: 0px; min-height: 0; padding: 0 0 20px; }
+  .decision--end .decision-note { max-width: none; }
+  .case-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .case-pics { flex-wrap: wrap; }
+  .case-pic--phone { width: 100%; max-width: 440px; }
+  /* alone it is the evidence, so it takes the width of the screen and shows its top; a tap opens all of it */
+  .case-body--phone .case-pic--phone { flex-direction: column; border-radius: var(--radius); }
+  .case-body--phone .case-pic--phone > .case-bar { flex: none; padding: 7px 12px; border-width: 0 0 1px; border-bottom: 1px solid var(--line-2); }
+  .case-body--phone .case-pic--phone > .shot-frame { width: 100%; }
+  .case-body--phone .shot-link { max-height: 56vh; overflow: hidden; }
+  .case-facts--key { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+  .case-facts--key dt { line-height: 16px; }
+  .case-facts--key dd { overflow-wrap: break-word; }
+  .case-open > .btn-kbd, .page-review .toasts .btn-kbd { display: none; }
+  .case-facts--more > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 0 8px; }
+  .folds { display: block; }
+  .fold-in { padding: 10px 0 16px; }
+  .page-review:has(.decision-state) .triage { margin-bottom: 26px; }      /* the decision made takes a line of the bar */
 }
-/* filter pills on a phone: two to a row, label above the select */
 @media (max-width: 599.98px) {
-  .triage-bar .filterbar, .domains-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .triage-bar .fpill, .domains-filters .fpill { flex-direction: column; align-items: stretch; gap: 4px; }
-  .triage-bar .fpill-l, .domains-filters .fpill-l { padding-left: 14px; }
-  .triage-bar select.fpill-select, .domains-filters select.fpill-select { width: 100%; max-width: none; }
-  .filterbar-actions { grid-column: 1 / -1; }
-  .filterbar-actions .btn { flex: 1 1 0; }
-  .domains-filters .dom-search { grid-column: 1 / -1; max-width: none; }
-  .triage-bar { margin-bottom: 14px; }
+  .filters-clear { display: none; }
+  .filters-clear-in { display: inline-flex; }
+  .filters-set { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filters-n { display: block; }
+  .ev-title { font-size: var(--fs-15); line-height: 24px; }
+  .case-also { display: none; }
+  .case-sum { margin-top: 2px; }
+  /* the name and its other spellings have the line to themselves, the link to its page the next one */
+  .case-name { flex-basis: 100%; }
+  .case-open { order: 1; margin: -8px 0 -6px -10px; }
+  .quick .tab { padding: 0 6px; }
+}
+/* the three decisions keep to one line here too, in smaller words; on the smallest screens, or zoomed in, the last one takes
+   a line of its own and the page ends that much later */
+@media (max-width: 379.98px) { .decision--end .decision-buttons .btn { padding: 0 4px; font-size: var(--fs-12); } }
+@media (max-width: 339.98px) {
+  .decision--end .decision-buttons { flex-wrap: wrap; }
+  .decision--end .btn--confirm { flex-basis: 100%; }
+  .page-review main { padding-bottom: 202px; }
+  .page-review:has(.decision-official) main { padding-bottom: 282px; }
+  .page-review .toasts { bottom: 166px; }
+  html:has(.page-review) { scroll-padding-bottom: 166px; }
 }
 
-/* ---- /domain/<id> ------------------------------------------------------------------------------------- */
-.dom-head { align-items: flex-start; }
-.dom-h1 { margin: 0; overflow-wrap: anywhere; max-width: none; }
-.page-head .dom-h1 { max-width: none; }
-.dom-h1 .dom { font-size: inherit; letter-spacing: -.015em; }
+/* ---- /domain/<id> -------------------------------------------------------------------------------------------- */
+/* the title is the domain name: one line while it fits (the shared 40ch cap would split a long name at a hyphen,
+   which reads as two names); a name longer than the row still breaks */
+.page-domain .page-head h1 { max-width: none; }
+.qnav { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.qnav-pos { padding: 0 4px; color: var(--muted); font-size: var(--fs-12); white-space: nowrap; }
+.qnav .btn .ico { width: 12px; height: 12px; margin: 0 -2px; }
 
-/* the verdict: a glass panel with a soft glow in the verdict's tone behind the score ring */
-.verdict {
-  position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr);
-  gap: 18px 30px; align-items: center; padding: 22px 26px; margin-bottom: var(--gap);
-  background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius-lg);
-}
-.verdict::before {
-  content: ""; position: absolute; z-index: -1; inset: -40% auto -40% -10%; width: 60%; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(47, 211, 167, .14), transparent);
-}
-.verdict--red::before { background: radial-gradient(closest-side, rgba(255, 107, 107, .17), transparent); }
-.verdict--amber::before { background: radial-gradient(closest-side, rgba(243, 154, 61, .15), transparent); }
-.verdict-score { display: flex; justify-content: center; min-width: 120px; }
-.verdict-score .gauge-ring { width: 120px; height: 120px; }
-.verdict-score .gauge-n { font-size: var(--fs-36); }
+.verdict { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 14px; padding: 14px 16px; }
+.verdict > .score-tile { grid-row: 1 / span 2; }
+.verdict > .ev-names { grid-row: 2; grid-column: 2 / -1; }
 .verdict-main { min-width: 0; }
-.verdict-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.verdict-text { min-width: 0; }
-.verdict-line { margin: 0; font-size: var(--fs-22); font-weight: 300; line-height: 1.25; }
-.verdict-sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-13); }
-.verdict-signals { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-
-/* the pipeline: seven dots joined by a dotted line, lit where the domain has been */
-.life { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 22px 0 0; padding: 0; }
-.life-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
-.life-step + .life-step::before {
-  content: ""; position: absolute; top: 6px; right: calc(50% + 10px); left: calc(-50% + 10px); border-top: 1px dashed var(--faint); opacity: .7;
-}
-.life-step.is-done + .life-step.is-done::before { border-top-style: solid; border-color: var(--teal-line); opacity: 1; }
-.life-dot { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--stroke-2); margin-bottom: 4px; }
-.life-step.is-done .life-dot { background: var(--teal); box-shadow: 0 0 12px rgba(47, 211, 167, .6); }
-.life-step.life-step--red .life-dot { background: var(--red); box-shadow: 0 0 12px rgba(255, 107, 107, .6); }
-.life-step.life-step--violet .life-dot { background: var(--violet); box-shadow: 0 0 12px rgba(167, 155, 255, .6); }
-.life-step.life-step--green .life-dot { background: var(--green); box-shadow: 0 0 12px rgba(139, 212, 80, .55); }
-.life-l { color: var(--muted); font-size: var(--fs-12); line-height: 1.25; }
-.life-step.is-done .life-l { color: var(--text); }
-.life-t { color: var(--muted); font-size: var(--fs-11); }
-
+.verdict-line { margin: 0; line-height: 22px; }
+.verdict-sub { margin: 0; color: var(--muted); font-size: var(--fs-12); }
 @media (max-width: 699.98px) {
-  .verdict { grid-template-columns: minmax(0, 1fr); padding: 18px; justify-items: stretch; }
-  .verdict::before { inset: -30% -20% auto; width: auto; height: 70%; }
-  .verdict-score { min-width: 0; }
-  .life { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 16px; }
-  .life-step { flex-direction: row; align-items: center; gap: 10px; text-align: left; padding: 7px 0 7px 2px; }
-  .life-step + .life-step::before { top: -8px; bottom: auto; height: 16px; left: 8px; right: auto; border-top: 0; border-left: 1px dashed var(--faint); }
-  .life-step.is-done + .life-step.is-done::before { border-left-style: solid; border-color: var(--teal-line); }
-  .life-dot { margin: 0; flex: none; }
-  .life-t { margin-left: auto; }
+  .verdict { row-gap: 8px; }
+  .verdict > .score-tile { grid-row: 1; }
+  .verdict > .ev-names, .verdict > .ev-signals { grid-row: auto; grid-column: 1 / -1; }
 }
 
-.snapshots { display: grid; gap: 14px; }
-.snapshot {
-  display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); padding: 12px;
-  border-radius: var(--radius); background: rgba(255, 255, 255, .025); border: 1px solid var(--stroke);
+/* the pipeline: seven dots on a line. Reached steps are ink, the last one reached has a ring (where it stands now), the
+   rest are hollow */
+.life {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 12px 0 0; padding: 14px 0 0;
+  border-top: 1px solid var(--line); list-style: none;
 }
+.life-step {
+  position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; font-size: var(--fs-12); line-height: 18px;
+  text-align: center;
+}
+.life-step + .life-step::before {
+  content: ""; position: absolute; top: 4px; right: calc(50% + 9px); left: calc(-50% + 9px); border-top: 1px dashed var(--faint);
+}
+.life-step.is-done + .life-step.is-done::before { border-top: 1px solid var(--ink); }
+.life-dot { width: 9px; height: 9px; margin-bottom: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--faint); }
+.life-step.is-done .life-dot { background: var(--ink); box-shadow: none; }
+.life-step.is-last .life-dot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
+.life-l, .life-t { color: var(--muted); }
+.life-step.is-done .life-l { color: var(--text); }
+@media (max-width: 699.98px) {
+  /* phones: the steps in two short columns, without the line */
+  .life { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin-top: 4px; padding-top: 10px; }
+  .life-step { flex-direction: row; gap: 8px; text-align: left; }
+  .life-step + .life-step::before { display: none; }
+  .life-dot { flex: none; margin: 0; }
+  .life-t { margin-left: auto; white-space: nowrap; }
+}
+
+/* two columns down to a small laptop, so the AI verdict stands beside a tall screenshot, never under it. In one column
+   the panels leave them and stand by weight: screenshot, AI verdict and requests, why and score, blocklist, facts */
+.ev-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr); align-items: start; gap: 0 var(--gap); }
+.ev-main, .ev-side { min-width: 0; }
+@media (max-width: 899.98px) {
+  .ev-grid { display: flex; flex-direction: column; align-items: stretch; }
+  .ev-main, .ev-side { display: contents; }
+  :is(#p-why, #p-triage, #p-score) { order: 1; } #p-bl { order: 2; } :is(#p-details, #p-hosts) { order: 3; }
+}
+.dom-details dl.kv { grid-template-columns: 100px minmax(0, 1fr); gap: 6px 12px; }       /* two columns on phones too */
+.dom-details dl.kv dd { margin: 0; }
+
+/* history and raw data: tabs over the timeline, snapshots, AI checks, reports and checks */
+.dom-history > h2 { margin: 22px 0 10px; }
+.snapshots { display: grid; gap: 16px; }
+.snapshot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: 16px; }
+.snapshot + .snapshot { padding-top: 16px; border-top: 1px solid var(--line); }
 .snapshot-shot { min-width: 0; }
-.snapshot > dl.kv { align-content: start; border: 0; background: transparent; padding: 4px 4px 4px 0; }
-.snapshot .shot-link { max-height: 420px; border-radius: 12px; }
-.snapshot .shot-frame--mobile { max-width: 260px; }
-@media (max-width: 899.98px) { .snapshot { grid-template-columns: minmax(0, 1fr); } }
+.snapshot > dl.kv { padding: 0; border: 0; }
+.snapshot .shot-link { max-height: 320px; }
+.snapshot .shot-frame--mobile { max-width: 200px; }
 .redirect { display: block; margin-top: 4px; }
+@media (max-width: 899.98px) { .snapshot { grid-template-columns: minmax(0, 1fr); } }
 
-/* timeline: a vertical log with glowing dots */
-.timeline { list-style: none; margin: 0; padding: 0 0 0 4px; position: relative; }
-.timeline::before { content: ""; position: absolute; left: 8px; top: 10px; bottom: 10px; border-left: 1px dashed var(--faint); opacity: .7; }
-.tl { position: relative; display: grid; grid-template-columns: 9.5em max-content minmax(0, 1fr); gap: 2px 14px; padding: 7px 0 7px 24px; align-items: baseline; font-size: var(--fs-13); max-width: none; }
-.tl-dot { position: absolute; left: 0; top: 11px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--muted); }
-.tl--teal .tl-dot { background: var(--teal); box-shadow: 0 0 10px rgba(47, 211, 167, .55); }
-.tl--amber .tl-dot { background: var(--amber); box-shadow: 0 0 10px rgba(243, 154, 61, .5); }
-.tl--red .tl-dot { background: var(--red); box-shadow: 0 0 10px rgba(255, 107, 107, .55); }
-.tl--violet .tl-dot { background: var(--violet); box-shadow: 0 0 10px rgba(167, 155, 255, .55); }
-.tl-time { color: var(--muted); white-space: nowrap; font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
-.tl-kind { font-weight: 400; color: var(--text); }
-.tl--red .tl-kind { color: var(--red); }
-.tl--amber .tl-kind { color: var(--amber); }
-.tl--violet .tl-kind { color: var(--violet); }
-.tl--teal .tl-kind { color: var(--teal); }
-.tl-detail { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); min-width: 0; font-size: var(--fs-12); }
-.tl-kv { overflow-wrap: anywhere; }
-.tl-v { color: var(--text); }
-@media (max-width: 699.98px) { .tl { grid-template-columns: max-content minmax(0, 1fr); } .tl-detail { grid-column: 1 / -1; } }
+/* the timeline: one line an event */
+.timeline { position: relative; margin: 0; padding: 0; list-style: none; }
+.timeline::before { content: ""; position: absolute; top: 14px; bottom: 14px; left: 3px; border-left: 1px solid var(--line-2); }
+.tl {
+  position: relative; display: grid; grid-template-columns: 104px 9em minmax(0, 1fr); align-items: baseline; gap: 0 14px;
+  padding: 5px 0 5px 20px;
+}
+.tl-dot {
+  position: absolute; top: 12px; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--ink);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.tl--red .tl-dot { background: var(--accent); }
+.tl--quiet .tl-dot { background: var(--surface); box-shadow: inset 0 0 0 1px var(--muted), 0 0 0 2px var(--surface); }
+.tl-time { color: var(--muted); font-size: var(--fs-12); font-variant-numeric: normal; white-space: nowrap; }  /* tabular hyphens pull a date apart */
+.tl-kind { font-weight: 500; overflow-wrap: anywhere; }
+.tl-detail { display: flex; flex-wrap: wrap; gap: 0 12px; min-width: 0; color: var(--muted); font-size: var(--fs-12); }
+.tl-kv { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 699.98px) { .tl { grid-template-columns: 104px minmax(0, 1fr); } .tl-detail { grid-column: 1 / -1; } }
 .check-detail { font-family: var(--mono); font-size: var(--fs-11); overflow-wrap: anywhere; }
 
+/* ---- /domains ------------------------------------------------------------------------------------------------ */
+.dom-kpis .kcard { align-content: start; }                    /* a note that wraps does not lift its number out of line */
+.dom-kpis .kcard.is-active { border-color: var(--ink); }       /* the decision the list is filtered on */
+.dom-search { flex: 1 1 220px; max-width: 360px; border-color: var(--control); }
+.dom-search .search-input { height: 26px; min-height: 0; }     /* as tall as the selects beside it */
+@media (max-width: 899.98px), (pointer: coarse) { .dom-search .search-input { height: 38px; } }
 
-/* ---- /domains ---------------------------------------------------------------------------------------- */
-/* the decision tiles (Open / Confirmed / False positive / Benign): each switches the decision filter */
-.dom-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: var(--gap); }
-.dom-tile { min-width: 0; display: flex; }
-.dom-tile .tile { flex: 1 1 auto; min-height: 0; gap: 22px; padding: 16px 18px 14px; }
-.dom-tile .tile-n { font-size: var(--fs-28); }
-.dom-tile.is-active .tile {
-  border-color: var(--teal-line); background: radial-gradient(120% 120% at 0% 0%, rgba(47, 211, 167, .12), transparent 60%), var(--glass-2);
-  box-shadow: 0 0 26px -12px rgba(47, 211, 167, .6);
-}
-@media (max-width: 899.98px) { .dom-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 379.98px) { .dom-tile .tile { padding: 14px; gap: 14px; } .dom-tile .tile-n { font-size: var(--fs-22); } }
-
-.domains-filters { gap: 8px 14px; }
-.dom-search { position: relative; }
-.dom-search .search-input { padding-right: 38px; }
-.dom-search-ico { position: absolute; right: 14px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
-table.domains th { padding: 0; vertical-align: middle; }
-table.domains th:not(:has(a.sort)) { padding: 10px 14px; }
-a.sort { display: flex; align-items: center; gap: 6px; padding: 10px 14px; color: var(--muted); text-decoration: none; min-height: 38px; }
+table.domains th { padding: 0; }
+table.domains th:not(:has(a.sort)) { padding: 6px 12px; }
+a.sort { display: flex; align-items: center; gap: 5px; padding: 6px 12px; color: var(--muted); text-decoration: none; }
 th.num a.sort { justify-content: flex-end; }
 a.sort:hover, a.sort.is-sorted { color: var(--text); }
-.sort-glyph { font-size: 9px; color: var(--muted); }
-a.sort.is-sorted .sort-glyph { color: var(--teal); }
-table.domains td { padding: 12px 14px; vertical-align: middle; }
-td.dom-cell { min-width: 14em; }
-td.dom-cell .dom { font-size: var(--fs-14); color: var(--text); text-decoration: none; }
-td.dom-cell a.dom:hover { color: var(--teal-hi); text-decoration: underline; }
-td.c-score { color: var(--muted); }
-.c-final-n { font-size: var(--fs-15); font-weight: 300; }
-.c-final-n--red { color: var(--red); } .c-final-n--amber { color: var(--amber); } .c-final-n--muted { color: var(--text); }
-td.c-brand { color: var(--muted); }
-td.signals { white-space: nowrap; }
+a.sort.is-sorted { font-weight: 500; }
+.sort-glyph { width: 9px; font-size: 8px; text-align: center; }
+a.sort:not(.is-sorted) .sort-glyph { color: var(--faint); }
+table.domains td { padding: 8px 12px; vertical-align: middle; line-height: 20px; }
+/* the domain column takes the room the short ones leave, so a name stays on one line. Names are attacker text,
+   sometimes one 60-letter word: they break anywhere, so a single row cannot push the Decision column out of view */
+td.dom-cell { width: 99%; min-width: 12em; }
+td.dom-cell .dom, td.dom-cell .dom-alt { overflow-wrap: anywhere; }
+td.c-score, td.c-brand { color: var(--muted); }
+td.c-brand, td.c-status, td.signals { white-space: nowrap; }
 td.signals .pill + .pill { margin-left: 4px; }
-.pager { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin: 4px 0 var(--gap); }
-@media (max-width: 899.98px), (pointer: coarse) { a.sort { min-height: 40px; } }
+td.signals .pill-glyph { color: var(--ink); }                  /* one orange mark a row is enough: the high tier's */
+.c-l { display: none; }                                        /* the two scores' names, for the cards below */
+/* a narrower table (beside the sidebar that is a window under about 1400 px): closer columns and plain words for the chips,
+   so most rows keep to one line and Decision stays in view */
+.dom-table { container: domains / inline-size; }
+@media (min-width: 1000px) {
+  @container domains (max-width: 1100px) {
+    table.domains td, a.sort, table.domains th:not(:has(a.sort)) { padding-left: 8px; padding-right: 8px; }
+    td.dom-cell { min-width: 9em; }
+    a.sort:not(.is-sorted) .sort-glyph { display: none; }
+    table.domains .pill { padding: 0; background: none; box-shadow: none; }
+    td.signals .pill + .pill { margin-left: 8px; }
+    td.signals .pill-glyph { display: none; }
+  }
+}
+/* touch on a table layout: the domain link's hit area grows to 40 px tall into the cell's padding, so the row
+   height and the text stay where they are */
+@media (min-width: 1000px) and (pointer: coarse) {
+  td.dom-cell a.dom { display: inline-block; max-width: 100%; padding: 10px 0; margin: -10px 0; }
+  a.sort { min-height: 40px; }
+}
+.dom-keys { margin: 0 0 var(--gap); color: var(--muted); font-size: var(--fs-12); }
+@media (hover: none), (max-width: 899.98px) { .dom-keys { display: none; } }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.pager .btn .ico { width: 12px; height: 12px; }
+.pager-pos { color: var(--muted); font-size: var(--fs-12); }
 
-/* ---- motion ------------------------------------------------------------------------------------------ */
+/* /domains: the values say what they filter ("High tier"), so the labels are for screen readers only */
+.domains-filters { gap: 8px; }
+.domains-filters .fpill-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+select.fpill-select:has(> option[value=""]:not(:checked)) { border-color: var(--ink); }     /* a filter that is set */
+.filterbar-actions { display: inline-flex; align-items: center; gap: 4px; }
+@media (min-width: 600px) and (max-width: 999.98px) {
+  .domains-filters { gap: 5px; }
+  .domains-filters .filterbar-actions .btn { padding: 0 10px; }
+  .domains-filters select.fpill-select { max-width: 138px; }
+  .domains-filters #df-status { max-width: 168px; }
+  .domains-filters .dom-search { flex-basis: 160px; }
+}
+
+/* /domains on phones: the filters two a row. Below 1000 px the rows are two-line cards (the domain and its score,
+   then what decides) and the sortable heads a "Sort by" strip */
+@media (min-width: 600px) and (max-width: 899.98px) { .dom-kpis .kcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 599.98px) {
+  .page-domains .page-actions { display: none; }               /* the menu has the queue; the list starts higher */
+  .domains-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .domains-filters :is(.fpill, .fpill-ctl) { display: flex; flex: 1 1 auto; min-width: 0; }
+  .domains-filters select.fpill-select { width: 100%; max-width: none; }
+  .domains-filters .filterbar-actions .btn { flex: 1 1 0; }
+  .domains-filters .dom-search { grid-column: 1 / -1; max-width: none; }
+  table.domains [class*="pill--ai-"] .pill-glyph { display: none; }     /* the facts fit one line more often */
+}
+@media (max-width: 999.98px) {
+  .table-wrap--tall.dom-table { max-height: none; overflow: visible; }
+  table.data.domains, table.data.domains > thead, table.data.domains > tbody { display: block; }
+  table.data.domains > thead > tr { display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; }
+  /* decorative: the links name their own action */
+  table.data.domains > thead > tr::before {
+    content: "Sort by"; content: "Sort by" / ""; flex: none; padding-right: 2px; color: var(--muted); font-size: var(--fs-12);
+  }
+  @media (max-width: 379.98px) { table.data.domains > thead > tr::before { display: none; } }     /* so every head fits */
+  table.data.domains > thead th { position: static; }
+  table.data.domains > thead th:not([aria-sort]):not(:has(a.sort)) { display: none; }
+  table.data.domains a.sort { min-height: 40px; padding: 0 6px; }
+  table.data.domains a.sort:not(.is-sorted) .sort-glyph { display: none; }
+
+  table.data.domains > tbody > tr:not(.empty-row) {
+    position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-bottom: 3px; padding: 5px 12px;
+    border-radius: var(--radius-sm); background: var(--surface-2);
+  }
+  table.data.domains > tbody > tr:not(.empty-row) > td {
+    display: block; min-width: 0; padding: 0; background: none; font-size: var(--fs-12); line-height: 18px;
+  }
+  table.data.domains .pill { padding: 0; line-height: 18px; background: none; box-shadow: none; }       /* plain words, as in the queue */
+  table.data.domains td.signals .pill + .pill { margin-left: 8px; }
+  table.data.domains > tbody > tr:not(.empty-row) > td.dom-cell { order: -3; flex: 1 1 calc(100% - 40px); width: auto; font-size: var(--fs-13); }
+  /* the corner holds the combined score, or the name score while there is none; beside a combined one the name score
+     is a fact among the others and says what it is */
+  table.data.domains td:is(.c-score, .c-final) { order: -2; flex: 0 0 30px; text-align: right; }
+  table.data.domains td.c-score.c-score--2nd { order: 2; flex: none; }
+  table.data.domains .c-l { display: inline; }
+  /* open is what a card without a decision is; a score not computed yet and an unfetched page say nothing here */
+  table.data.domains > tbody > tr:not(.empty-row) > td:is(.c-final:has(> .muted), .signals:empty, .c-brand:empty),
+  table.data.domains > tbody > tr:not(.empty-row):not(.is-decided) > td.c-status { display: none; }
+  table.data.domains td.c-brand { order: 1; }
+  table.data.domains td.c-seen { order: 3; margin-left: auto; }
+  /* the whole card is the domain link's touch target; nothing else in it is interactive. The focus ring is drawn on it */
+  table.data.domains td.dom-cell a.dom::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+  table.data.domains td.dom-cell a.dom:focus-visible { outline: none; }
+  table.data.domains td.dom-cell a.dom:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+  table.data.domains > tbody > tr.is-cursor { background: var(--surface-4); box-shadow: inset 2px 0 0 var(--accent); }
+  table.data.domains > tbody > tr.is-cursor > td:first-child { box-shadow: none; }
+}
+
+/* ---- motion -------------------------------------------------------------------------------------------------- */
 .evidence.is-in { animation: ev-in .2s ease-out; }
 @keyframes ev-in { from { opacity: .4; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
   .evidence.is-in { animation: none; }
-  .evidence.is-loading { transition: none; }
-  table.queue > tbody > tr { transition: none; }
-}
-
-/* /domains on a phone: each row becomes a small card with the domain first, so the column that matters is never
-   off-screen; the sortable headers become a wrapping "sort by" strip */
-@media (max-width: 599.98px) {
-  table.data.domains, table.data.domains > thead, table.data.domains > tbody { display: block; }
-  table.data.domains > thead > tr { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 4px 6px; border-bottom: 1px solid var(--stroke); }
-  table.data.domains > thead th { border: 0; padding: 0; background: none; position: static; }
-  table.data.domains > thead th:not([aria-sort]):not(:has(a.sort)) { display: none; }
-  table.data.domains > tbody > tr:not(.empty-row) {
-    display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px 12px; align-items: center;
-    padding: 12px 14px; border-bottom: 1px solid var(--stroke);
-  }
-  table.data.domains > tbody > tr:not(.empty-row) > td { display: block; padding: 0; border: 0; min-width: 0; }
-  table.data.domains td.dom-cell { grid-column: 1 / -1; grid-row: 1; }
-  table.data.domains td.dom-cell .dom { font-size: var(--fs-15); }
-  table.data.domains td.c-tier { grid-row: 2; grid-column: 1; }
-  table.data.domains td.signals { grid-row: 2; grid-column: 2 / 4; white-space: normal; }
-  table.data.domains td.c-status { grid-row: 2; grid-column: 4; justify-self: end; }
-  table.data.domains td.c-seen { grid-row: 3; grid-column: 1; }
-  table.data.domains td.c-brand { grid-row: 3; grid-column: 2; color: var(--muted); }
-  table.data.domains td.c-score { grid-row: 3; grid-column: 3; justify-self: end; }
-  table.data.domains td.c-final { grid-row: 3; grid-column: 4; justify-self: end; }
-  table.data.domains td.c-score, table.data.domains td.c-final { white-space: nowrap; }
-  table.data.domains td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: var(--fs-12); }
+  .evidence.is-loading, table.queue > tbody > tr { transition: none; }
 }

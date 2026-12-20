@@ -462,11 +462,13 @@ def test_every_page_renders_on_an_empty_database(client):
                        ("/domains?tier=high&status=open&brand=commbank&q=x", "Nothing here."),
                        ("/reports", "No email drafts waiting."), ("/blocklist", "Nothing listed yet."),
                        ("/czds", "No CZDS hits in the last 30 days."), ("/ai", "No AI calls yet."),
-                       ("/bot", "chats waiting for approval"), ("/takedown", "No flagged domains yet."),
+                       ("/bot", "No chats are waiting."), ("/takedown", "No flagged domains yet."),
                        ("/takedown?scope=tracked", "No takedowns seen yet.")):
         r = get(client, path)
         assert text in r.text, path
         assert r.headers["x-frame-options"] == "DENY"
+    from test_it_ui_ops import kcard
+    assert kcard(get(client, "/bot").text, "Waiting for approval")["value"] == "0"     # the token is set: the cards show
     j = get(client, "/api/recent").json()
     assert j["rows"] == [] and j["stats"]["total"] == 0 and j["stats"]["heartbeat"] is None
     r = get(client, "/healthz", 503)
@@ -565,7 +567,7 @@ def test_review_queue(world, client):
 
 
 def _row_ids(html: str) -> list[int]:
-    return [int(x) for x in re.findall(r'<tr data-id="(\d+)">', html)]
+    return [int(x) for x in re.findall(r'<tr data-id="(\d+)"[^>]*>', html)]
 
 
 def test_domains_filters_and_paging(world, client):
@@ -653,11 +655,17 @@ def test_domain_detail_pages(world, client):
     assert f'src="/screenshot/{shot["id"]}"' in t
     assert f'src="/screenshot/{page_of(world, "phish", "mobile")["id"]}"' in t
     assert "NetBank - Log on to NetBank" in t and "password" in t
-    assert "Hostnames seen (2 sightings)" in t and "secure.commbank-secure.top" in t
+    # the hostnames panel counts the hostnames and the sightings separately ("2 hostnames, 2 sightings")
+    seen = one(client, "SELECT sightings, cardinality(hostnames) AS n FROM domains WHERE id = %s", (world["phish"],))
+    assert seen["sightings"] == 2
+    assert (f'<h2 class="panel-title" id="p-hosts-h">Hostnames seen</h2><span class="panel-sub">{seen["n"]} '
+            f'{"hostname" if seen["n"] == 1 else "hostnames"}, 2 sightings</span>') in t
+    assert '<li class="dom">secure.commbank-secure.top</li>' in t
     assert "AI checks" in t and "phishing Copies the NetBank log-on page" in t and "$0.0312" in t
     assert "combined score" in t and "+15" in t
     assert "resolves 45.77.1.10" in t and "AS20473 AS-VULTR US" in t and "NameSilo, LLC" in t
-    assert "if confirmed: the whole domain" in t
+    assert ('<span class="bl-scope-l">If confirmed:</span> the whole domain <span class="dom">commbank-secure.top</span> '
+            'and everything under it.') in t
     assert "first_seen" in t and "went_live" in t and "ai_verdict" in t
     assert "Recent checks" in t and "rdap" in t
     assert "<h2>Reports</h2>" not in t
@@ -685,7 +693,9 @@ def test_domain_detail_pages(world, client):
     t = get(client, f"/domain/{world['ct_czds']}").text
     assert "czds_new_delegation" in t
     t = get(client, f"/domain/{world['shared']}").text
-    assert "if confirmed: only these hostnames: <span class=\"dom\">commbank-login.weebly.com</span>" in t
+    assert ('<span class="bl-scope-l">If confirmed:</span> only the hostname seen, '
+            '<span class="dom">commbank-login.weebly.com</span>.') in t
+    assert '<p class="bl-why">Not the whole domain: ' in t                 # and why not the whole domain
     get(client, "/domain/99999999", 404)
     get(client, "/domain/99999999999999999999", 404)
     get(client, "/domain/abc", 422)
@@ -723,7 +733,7 @@ def test_screenshots_are_images_only_and_stay_inside_the_data_dir(world, client,
 
 def test_ai_page(world, client):
     t = get(client, "/ai").text
-    assert "AI not available" in t and "no API key" in t
+    assert "AI is off." in t and "no API key" in t
     assert "could not read AI spend" not in t
     # spend: 0.0312 + 0.0041 + 0.0288 + 0.0021 + 0.011 + the open reservation's 0.05 estimate
     assert "$0.13" in t
@@ -731,25 +741,28 @@ def test_ai_page(world, client):
     assert "(fallback)" in t and ">refusal<" in t and "529 overloaded_error" in t and "unexpected fields" in t
     assert ">pending<" in t and f'href="/domain/{world["phish"]}"' in t
     assert "commbank-secure.top" in t
-    # pages waiting for a check: idn's two pages (open, high tier, not judged, no error)
-    assert re.search(r'<div class="n">2</div><div class="l">pages waiting for a check', t)
-    assert re.search(r'<div class="n">4</div><div class="l">pages judged \(24h\)', t)
-    assert re.search(r'<div class="n">1</div><div class="l">domains triaged \(24h\)', t)
+    # pages waiting for a check: idn's two pages (open, high tier, not judged, no error); beside it the pages judged
+    # in the last 24 hours (with the domain names triaged, in the judge panel)
+    from test_it_ui_ops import kcard
+    waiting = kcard(t, "Waiting for a check")
+    assert waiting["value"] == "2" and waiting["delta"] == "4 judged in 24 h"
+    assert re.search(r"4 pages judged, 1 names? triaged", t)
     assert "The judge job has not run yet." in t
     sql(client, "INSERT INTO kv (key, value) VALUES ('job:judge', %s)", (db.jsonb(
         {"last_run": datetime.now(timezone.utc).isoformat(), "ok": True, "duration_s": 9.1,
          "result": {"judged": 4, "skipped": 1}}),))
     t = get(client, "/ai?limit=1").text                 # clamped to 10
     assert "judged" in t and "9.1s" in t
-    assert len(re.findall(r'<td class="muted" title=', t)) == 7
+    assert len(re.findall(r'<td class="muted nowrap" title=', t)) == 7
     get(client, "/ai?limit=100000")
     get(client, "/ai?limit=x", 422)
 
 
 def test_ai_queue_count_is_what_the_judge_would_pick(world, client, monkeypatch):
-    """'pages waiting for a check' uses the judge's own window (AI_JUDGE_MAX_AGE_H), so it never counts a page
+    """'Waiting for a check' uses the judge's own window (AI_JUDGE_MAX_AGE_H), so it never counts a page
     the judge will not look at, and matches the judge's PENDING_SQL row for row."""
     from cybercheck.jobs import judge
+    from test_it_ui_ops import kcard
     mobile = page_of(world, "idn", "mobile")["id"]
     sql(client, "UPDATE pages SET fetched_at = fetched_at - interval '5 hours' WHERE id = %s", (mobile,))
     try:
@@ -757,7 +770,8 @@ def test_ai_queue_count_is_what_the_judge_would_pick(world, client, monkeypatch)
                                      ("99999999999", 100_000, 2)):
             monkeypatch.setenv("AI_JUDGE_MAX_AGE_H", setting)
             t = get(client, "/ai").text
-            assert re.search(rf'<div class="n">{want}</div><div class="l">pages waiting for a check', t), setting
+            waiting = kcard(t, "Waiting for a check")
+            assert (waiting["value"], waiting["desc"]) == (str(want), f"pages fetched in the last {hours} h"), setting
             picked = sql(client, judge.PENDING_SQL, (hours, 1000))
             assert len(picked) == want and {p["domain_id"] for p in picked} == {world["idn"]}, setting
     finally:
@@ -774,12 +788,16 @@ def test_czds_page(world, client):
     assert "bad_tld!" in t
     assert "Also approved for this account but not in CZDS_TLDS (1)" in t and "app" in t
     assert "3,912,004" in t and "18,220" in t and "392.9 MB" in t
-    assert "qantas-points.shop" in t and "ct first, then CZDS" in t and HOSTS["ct_czds"] in t
+    assert "qantas-points.shop" in t and "CT first, then CZDS" in t and HOSTS["ct_czds"] in t
     assert "HTTP 503 from the download server" in t
     assert '"zones": 2' in t
-    assert re.search(r'<div class="n">2 / 4</div><div class="l">configured zones approved', t)
-    assert re.search(r'<div class="n">1</div><div class="l">domains stored by CZDS', t)
-    assert re.search(r'<div class="n">1</div><div class="l">known from CT, newly delegated', t)
+    from test_it_ui_ops import kcard
+    # top and shop are up to date and approved; online and au are configured but wait for the first check
+    zones = kcard(t, "Zones up to date")
+    assert (zones["value"], zones["total"], zones["delta"]) == ("2", "4", "2 waiting")
+    assert zones["desc"] == "one per TLD in CZDS_TLDS; 2 of 4 approved for this account"
+    assert "<div><dt>Stored by CZDS</dt><dd>1 domain</dd></div>" in t
+    assert kcard(t, "Found first by CZDS")["desc"] == "last 24 hours; in 7 days also 1 known from CT, newly delegated"
 
 
 # ---- review decisions -------------------------------------------------------------------------------
@@ -1069,7 +1087,11 @@ def test_email_draft_lifecycle(world, client, monkeypatch):
     p = one(client, "SELECT * FROM reports WHERE id = %s", (rid,))["payload"]
     assert p["to"] == "abuse@namesilo.com" and p["subject"] == "Phishing on your network" and p["body"] == body
     assert p["ai"] == "edited" and p["edited_by"] == REVIEWER and p["template_body"] != body
-    assert "Template text (before AI or edits)" in get(client, f"/reports/{rid}").text
+    # the original template text stays available under the raw data, labelled, with the stored template body
+    from markupsafe import escape
+    assert re.search(r'<summary><span>Template text <span class="muted">before AI or edits</span></span>.*?</summary>'
+                     r'<pre class="rq-pre">' + re.escape(str(escape(p["template_body"]))) + r'</pre>',
+                     get(client, f"/reports/{rid}").text, re.S)
     # approve refusals: each keeps the edits and leaves the draft waiting
     assert report_action(client, rid, "approve", {"to": "", "subject": "s", "body": body}) == "bad_to"
     assert report_action(client, rid, "approve", {"to": "abuse@login.commbank-secure.top", "subject": "s",
@@ -1314,10 +1336,15 @@ def test_blocklist_build_exclude_include(world, client, it_db):
     get(client, "/blocklist/files/kv", 404)
     t = get(client, "/blocklist?msg=built").text
     assert "Blocklist rebuilt." in t and "hostnames only" in t and "commbank-login.weebly.com" in t
-    assert re.search(r'<div class="n">6</div><div class="l">domains listed', t)
-    assert re.search(r'<div class="n">5</div><div class="l">confirmed by a reviewer', t)
-    assert re.search(r'<div class="n">1</div><div class="l">automated \(score 90\+\)', t)
-    assert re.search(r'<div class="n">1</div><div class="l">held back \(CZDS terms\)', t)
+    from test_it_ui_ops import kcard
+    listed_card, auto_card = kcard(t, "Listed"), kcard(t, "Not reviewed yet")
+    assert (listed_card["value"], listed_card["desc"]) == ("6", "domains in the files now")
+    # 5 confirmed by a reviewer, 1 listed by the automated rule (score 90+), out of the 6
+    assert (auto_card["value"], auto_card["total"]) == ("1", "6") and auto_card["href"] == "/review?ai=phishing"
+    assert auto_card["desc"] == "listed by the rules: score 90+ and an AI phishing verdict"
+    assert auto_card["delta"] == "5 confirmed"
+    excluded = kcard(t, "Excluded")
+    assert excluded["delta"] == "1 held back" and "found in CZDS zone files" in excluded["desc"]
     assert "score 93" in t and "listed" in t and "blocklist.cybercheck-it.example.org" in t
     assert "listed until" in get(client, f"/domain/{world['phish']}").text
     ev = sql(client, "SELECT detail FROM domain_events WHERE domain_id = %s AND kind = 'blocklisted'",
@@ -1411,7 +1438,9 @@ def test_bot_chats_and_forwarded_domains(world, client):
     assert one(client, "SELECT count(*) AS n FROM bot_messages")["n"] == 0
     t = get(client, "/bot").text
     assert "sam_au" in t and f'action="/bot/chat/{sam["id"]}/status"' in t
-    assert re.search(r'<div class="n">2</div><div class="l">chats waiting for approval', t)
+    from test_it_ui_ops import kcard, section
+    waiting = kcard(t, "Waiting for approval")
+    assert (waiting["value"], waiting["href"]) == ("2", "#pending") and waiting["desc"] == "chats the bot does not answer yet"
     # allow Sam, block the spammer
     redirect(post(client, f"/bot/chat/{sam['id']}/status", {"status": "allowed"}, "/bot"), "/bot")
     redirect(post(client, f"/bot/chat/{spam['id']}/status", {"status": "blocked"}, "/bot"), "/bot")
@@ -1456,23 +1485,27 @@ def test_bot_chats_and_forwarded_domains(world, client):
     t = get(client, "/bot").text
     assert "as @CyberCheckItBot" in t and "token set" in t and ENV["TELEGRAM_BOT_TOKEN"] not in t
     assert "auspost-delivery-track.xyz" in t and "Neighbourhood watch" in t and "not seen yet" not in t
-    assert re.search(r'<div class="n">1</div><div class="l">domains with source bot', t)
-    assert re.search(r'<div class="n">2</div><div class="l">checks, last 24 h', t)
-    assert re.search(r'<div class="n">5</div><div class="l">domains forwarded, 30 days', t)
-    assert re.search(r'<div class="n">1</div><div class="l">new suspicious domains added', t)
-    assert re.search(r'<div class="n">2</div><div class="l">chats blocked', t)
+    assert "<div><dt>Stored from the bot</dt><dd>1 domain</dd></div>" in t          # domains with source bot
+    checks, forwarded = kcard(t, "Checks"), kcard(t, "Domains forwarded")
+    assert (checks["value"], checks["desc"]) == ("2", "last 24 hours")
+    assert (forwarded["value"], forwarded["desc"]) == ("5", "last 30 days")
+    assert forwarded["delta"] == "1 new, added for review"                       # new suspicious domains added
+    assert kcard(t, "Chats allowed")["delta"] == "2 blocked"
     assert "in TELEGRAM_ALLOWED_CHATS, blocked here" in t
-    # most forwarded: the confirmed domain first seen by Sam
-    i = t.find("Most forwarded, 30 days")
-    assert "commbank-secure.top" in t[i:] and f'href="/domain/{world["phish"]}"' in t[i:]
+    # most forwarded (last 30 days): the confirmed domain first seen by Sam
+    top = section(t, "top")
+    assert "last 30 days" in top and "commbank-secure.top" in top and f'href="/domain/{world["phish"]}"' in top
     get(client, f"/domain/{new['id']}")
 
 
 def _top_forwarded(html: str) -> dict[str, tuple[int, int]]:
-    """'Most forwarded' table: registrable domain -> (times, chats)."""
-    i = html.find("Most forwarded, 30 days")
-    rows = re.findall(r'<td class="dom">(?:<a href="/domain/\d+">)?([^<]+)(?:</a>)?</td>\s*'
-                      r'<td class="num">(\d+)</td>\s*<td class="num">(\d+)</td>', html[i:])
+    """'Most forwarded' table (the panel id="top", last 30 days): registrable domain -> (times, chats). A stored
+    domain is an internal a.dom link (the app's faint underline), any other one plain .dom text."""
+    from test_it_ui_ops import section
+    rows = re.findall(r'<td class="card-title">(?:<a class="dom" href="/domain/\d+">|<span class="dom">)([^<]+)'
+                      r'(?:</a>|</span>)</td>\s*'
+                      r'<td class="num" data-label="Times">(\d+)</td>\s*<td class="num" data-label="Chats">(\d+)</td>',
+                      section(html, "top"))
     return {reg: (int(n), int(chats)) for reg, n, chats in rows}
 
 
@@ -1502,19 +1535,22 @@ def test_takedown_stats(world, client):
     sql(client, "UPDATE domains SET reported_at = takedown_at - interval '17 hours' WHERE id = %s", (world["down"],))
     t = get(client, "/takedown").text
     confirmed = one(client, "SELECT count(*) AS n FROM domains WHERE status = 'confirmed'")["n"]
-    assert re.search(rf'<div class="n">{confirmed}</div><div class="l">flagged domains', t)
-    assert re.search(r'<div class="n">1</div><div class="l">taken down', t)
+    # taken down and still up, each out of every flagged (confirmed) domain
+    from test_it_ui_ops import kcard, section
+    gone, up = kcard(t, "Taken down"), kcard(t, "Still up")
+    assert (gone["value"], gone["total"]) == ("1", str(confirmed))
+    assert (up["value"], up["total"], up["desc"]) == (str(confirmed - 1), str(confirmed), "of flagged domains")
     assert "20.0 h" in t and "17.0 h" in t and "NXDOMAIN" in t
     assert "GoDaddy.com, LLC" in t and "IANA 146" in t and "NameSilo, LLC" in t and "AS16509 AMAZON-02" in t
     assert "unknown (no RDAP data)" in t                          # the manual add was never enriched
-    i = t.find("Still up")
-    assert "commbank-secure.top" in t[i:] and re.search(r'<span class="pill pill--red"[^>]*>'
-                                                        r'<span class="pill-glyph" aria-hidden="true">[^<]+</span>live</span>', t[i:])
+    still = section(t, "still-up")
+    assert "commbank-secure.top" in still and re.search(r'<span class="pill pill--red"[^>]*>'
+                                                        r'<span class="pill-glyph" aria-hidden="true">[^<]+</span>live</span>', still)
     tracked = get(client, "/takedown?scope=tracked").text
     assert "parcel-redelivery.top" in tracked and "parcel-redelivery.top" not in t
     assert "anz-update.info" not in tracked                       # false positive: never tracked
-    assert get(client, "/takedown?scope=everything").text.count("flagged domains") == 1
-    assert 'value="confirmed" selected' in get(client, "/takedown?scope=everything").text
+    other = get(client, "/takedown?scope=everything").text        # an unknown scope is the confirmed one
+    assert 'value="confirmed" selected' in other and kcard(other, "Still up") == up
 
 
 # ---- hostile or odd input that only a real Postgres refuses ------------------------------------------
@@ -1571,7 +1607,11 @@ def test_auto_mode_banner_with_a_verified_sandbox(world, client, monkeypatch):
     try:
         t = get(client, "/reports").text
         assert "unreviewed domains with a combined score of at least 90" in t
-        assert '<span class="pill t-ok">valid</span>' in t and "egress AU" in t
+        # the Setup tab's sandbox fact: valid (calm tone, shield icon), with the file's test count and egress country
+        assert re.search(r'<li class="rq-fact rq-fact--green"><svg class="ico rq-fact-ico"[^>]*><use href="#i-shield"/>'
+                         r'</svg>\s*<p>Sandbox verification: valid <span class="muted">\(verified [\d.]+ days ago '
+                         r'\(14 isolation tests passed\), egress AU\)</span></p></li>', t)
+        assert "Sandbox verification: not valid" not in t and "sandbox verification is not valid" not in t
     finally:
         monkeypatch.setenv("REPORTING_MODE", "review")
         config.settings.cache_clear()

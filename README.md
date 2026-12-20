@@ -49,7 +49,7 @@ All screenshots show seeded test data.
 
 | Overview | Review queue |
 |---|---|
-| ![Overview: CT rate, hits over time, pipeline by stage, live hits and hits by brand](docs/ui-screenshots/overview-desktop.webp) | ![Review queue: domain list on the left, screenshots, AI verdict and combined score on the right](docs/ui-screenshots/review-desktop.webp) |
+| ![Overview: number tiles, the threat terrain, hits by brand, pipeline by stage and live hits](docs/ui-screenshots/overview-desktop.webp) | ![Review queue: domain list on the left, screenshots, AI verdict and combined score on the right](docs/ui-screenshots/review-desktop.webp) |
 
 | Domain page | Reports |
 |---|---|
@@ -258,5 +258,5 @@ warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](L
 The AGPL means that if you run a modified version as a service that other people use over a network,
 you must offer them the source code of your version.
 
-Third-party components keep their own licences, for example the bundled Outfit font
-(`cybercheck/web/static/fonts/Outfit-OFL.txt`, SIL Open Font License).
+Third-party components keep their own licences, for example the bundled Inter font
+(`cybercheck/web/static/fonts/Inter-OFL.txt`, SIL Open Font License).

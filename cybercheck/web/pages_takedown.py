@@ -5,10 +5,13 @@ the enrich job (cybercheck/enrich.py). GET only; no forms.
 """
 from __future__ import annotations
 
+import math
+
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 
 from ..enrich import load_config
+from ..liveness import LIVE_COLS, LIVE_SQL
 from .common import fetchall, fetchone
 
 # Fixed SQL fragments chosen by key; request input never reaches the SQL text.
@@ -19,13 +22,14 @@ SCOPES = {
                 "(status = 'confirmed' OR reported_at IS NOT NULL OR ai_verdict = 'phishing')"),
 }
 
-BASE = """
+# {where} is filled in per request; the rest of the text is fixed
+BASE = f"""
 WITH t AS (
-  SELECT registrar, registrar_iana_id, asn, as_name, live_state, reported_at, takedown_at,
+  SELECT registrar, registrar_iana_id, asn, as_name, {LIVE_SQL} AS is_live, reported_at, takedown_at,
          (extract(epoch FROM takedown_at - first_seen) / 3600.0)::float8 AS h_first,
          CASE WHEN takedown_at >= reported_at
               THEN (extract(epoch FROM takedown_at - reported_at) / 3600.0)::float8 END AS h_rep
-  FROM domains WHERE {where}
+  FROM domains WHERE {{where}}
 )
 """
 
@@ -33,7 +37,7 @@ AGG = """
   count(*) AS total,
   count(takedown_at) AS down,
   count(*) FILTER (WHERE takedown_at IS NULL) AS up,
-  count(*) FILTER (WHERE takedown_at IS NULL AND live_state = 'live') AS live_now,
+  count(*) FILTER (WHERE takedown_at IS NULL AND is_live) AS live_now,
   count(reported_at) AS reported,
   percentile_cont(0.5) WITHIN GROUP (ORDER BY h_first) AS med_first,
   percentile_cont(0.9) WITHIN GROUP (ORDER BY h_first) AS p90_first,
@@ -74,13 +78,13 @@ ORDER BY total DESC, asn NULLS LAST
 LIMIT 100
 """
 
-STILL_UP_SQL = """
+STILL_UP_SQL = f"""
 SELECT id, registered_domain, unicode_domain, hostnames[1] AS hostname, brand_id, registrar, asn, as_name,
-       dns_state, live_state, first_seen, reported_at, last_live_at, enriched_at,
+       {LIVE_COLS}, first_seen, reported_at, enriched_at,
        (extract(epoch FROM now() - first_seen) / 3600.0)::float8 AS age_h,
        (extract(epoch FROM now() - reported_at) / 3600.0)::float8 AS reported_h
 FROM domains
-WHERE ({where}) AND takedown_at IS NULL
+WHERE ({{where}}) AND takedown_at IS NULL
 ORDER BY first_seen
 LIMIT 200
 """
@@ -143,6 +147,86 @@ def _agg_row(r: dict) -> dict:
     return r
 
 
+# The league's time axis: logarithmic from 0 to 30 days, so ten minutes and nine days both stay readable.
+# Tick positions are fixed; ops.css places the tick labels at the same percentages (a test keeps them in step).
+AXIS_MAX_H = 720.0
+AXIS_KNEE_H = 0.5           # below about half an hour the axis is close to linear
+AXIS_TICKS = ((1, "1h", "1 h"), (6, "6h", "6 h"), (24, "1d", "1 d"), (72, "3d", "3 d"), (168, "7d", "7 d"),
+              (720, "30d", "30 d"))
+
+
+def axis_pos(h) -> float | None:
+    """Where h hours sits on the league's time axis, 0-100 (None when there is no value)."""
+    if h is None:
+        return None
+    try:
+        h = max(0.0, float(h))
+    except (TypeError, ValueError):
+        return None
+    return round(min(100.0, 100 * math.log1p(h / AXIS_KNEE_H) / math.log1p(AXIS_MAX_H / AXIS_KNEE_H)), 1)
+
+
+def axis_ticks() -> list[dict]:
+    """[{'x': 0-100, 'key': '6h', 'label': '6 h'}] for the gridlines in each bar and the labels in the header."""
+    return [{"x": axis_pos(h), "key": key, "label": label} for h, key, label in AXIS_TICKS]
+
+
+def league(rows) -> list[dict]:
+    """Registrar or hosting-network rows for the time-to-takedown league: fastest median (from first seen) first,
+    then the groups with nothing taken down yet, most still up first. Adds axis positions for the range bars
+    (med_first_x, p90_first_x, med_rep_x, p90_rep_x) and down_pct (share of the group taken down)."""
+    out = []
+    for r in rows or ():
+        r = _agg_row(r)
+        for k in ("med_first", "p90_first", "med_rep", "p90_rep"):
+            r[k + "_x"] = axis_pos(r.get(k))
+        total = int(r.get("total") or 0)
+        r["down_pct"] = round(100 * int(r.get("down") or 0) / total) if total else 0
+        out.append(r)
+
+    def key(r):
+        m = r.get("med_first")
+        return (m is None, float(m) if m is not None else 0.0, -int(r.get("up") or 0), -int(r.get("total") or 0))
+    return sorted(out, key=key)
+
+
+def group_name(r: dict, kind: str) -> str | None:
+    """A league row's display name ("Key-Systems GmbH", "AS13335 CLOUDFLARENET"), None for the unknown group."""
+    if kind == "as":
+        return f"AS{r['asn']} {r.get('name') or ''}".strip() if r.get("asn") else None
+    return r.get("name") or None
+
+
+def verdicts(rows, kind: str) -> list[dict]:
+    """The league answered in one line: the fastest and the slowest named group (median from first seen, among
+    groups with a takedown) and the named group with the most still up. The unknown group (no RDAP data, never
+    resolved) mixes many registrars or networks, so it is left out. rows: league() output.
+    Returns [{"key", "label", "glyph", "tone", "name", "value", "sub"}], possibly empty."""
+    named = [r for r in rows or () if group_name(r, kind)]
+    timed = [r for r in named if r.get("med_first") is not None and int(r.get("down") or 0) > 0]
+    out = []
+
+    def item(key, label, glyph, tone, r, value, sub):
+        out.append({"key": key, "label": label, "glyph": glyph, "tone": tone, "name": group_name(r, kind),
+                    "value": value, "sub": sub})
+
+    def taken(r):
+        return f"median, {int(r.get('down') or 0)} of {int(r.get('total') or 0)} taken down"
+    if timed:
+        fast = min(timed, key=lambda r: float(r["med_first"]))
+        item("fastest", "Fastest", "●", "accent", fast, fast.get("med_first_s") or fmt_hours(fast["med_first"]), taken(fast))
+        if len(timed) > 1:
+            slow = max(timed, key=lambda r: float(r["med_first"]))
+            item("slowest", "Slowest", "▲", "amber", slow, slow.get("med_first_s") or fmt_hours(slow["med_first"]), taken(slow))
+    up = [r for r in named if int(r.get("up") or 0) > 0]
+    if up:
+        u = max(up, key=lambda r: (int(r.get("up") or 0), int(r.get("live_now") or 0)))
+        n_up, live, down = int(u.get("up") or 0), int(u.get("live_now") or 0), int(u.get("down") or 0)
+        sub = (f"{live} live, " if live else "") + (f"{down} taken down" if down else "none taken down yet")
+        item("most-up", "Most still up", "■" if live else "▲", "flame" if live else "amber", u, f"{n_up} up", sub)
+    return out
+
+
 async def takedown_page(request: Request, scope: str = "confirmed"):
     if scope not in SCOPES:
         scope = "confirmed"
@@ -160,10 +244,12 @@ async def takedown_page(request: Request, scope: str = "confirmed"):
         r["h_first_s"] = fmt_hours(r.get("h_first"))
         r["h_rep_s"] = fmt_hours(r.get("h_rep"))
         r["signal_s"] = SIGNALS.get(r.get("takedown_signal"), r.get("takedown_signal") or "-")
+    reg, by_as_ = league(by_registrar), league(by_as)
     return _templates.TemplateResponse(request, "takedown_stats.html", {
         "scope": scope, "scopes": SCOPES, "scope_options": [(k, v[0]) for k, v in SCOPES.items()], "scope_label": label, "track_days": load_config().track_days,
-        "summary": _agg_row(summary or {}), "histogram": histogram(summary or {}), "by_registrar": [_agg_row(r) for r in by_registrar],
-        "by_as": [_agg_row(r) for r in by_as], "still_up": still_up, "recent": recent})
+        "summary": _agg_row(summary or {}), "histogram": histogram(summary or {}), "by_registrar": reg, "by_as": by_as_,
+        "verdicts": {"registrar": verdicts(reg, "registrar"), "as": verdicts(by_as_, "as")},
+        "still_up": still_up, "recent": recent, "axis_ticks": axis_ticks()})
 
 
 def register(app, templates, nav) -> None:
