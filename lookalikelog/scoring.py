@@ -282,12 +282,19 @@ class Watchlist:
                 units_cache[key] = out
             return units_cache[key]
 
+        # Keywords spelled out as they are, per location (the exact candidate comes first). Folding the rest of the
+        # name ("claim" -> "daim") leaves such a keyword unchanged, so finding it again is not a look-alike.
+        plain: set[tuple[str, str]] = set()
         for loc, kind, text in cands:
             for end, (bid, kw) in self.kw_auto.iter(text):
+                if kind == "lookalike" and (loc, kw) in plain:
+                    continue
                 # Short keywords (<= 6 letters: optus, mygov, payid) must sit at a word edge or be glued
                 # to a bait word; long ones are distinctive enough to match anywhere.
                 if len(kw) <= 6 and not any(self._edge_ok(u, kw) for u in units(loc, kind)):
                     continue
+                if kind == "exact":
+                    plain.add((loc, kw))
                 base = W_KEYWORD_REG if loc == "reg" else W_KEYWORD_SUB
                 bonus = W_HOMOGLYPH_BONUS if kind == "homoglyph" else W_LOOKALIKE_BONUS if kind == "lookalike" else 0
                 where = "domain name" if loc == "reg" else "subdomain"
