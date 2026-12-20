@@ -1,107 +1,177 @@
-{#- Triage macros: domain rows, the evidence pane of /review, and evidence blocks shared with domain.html.
-    Every value is autoescaped (hostnames, titles, URLs, AI text and CT strings come from attackers). Never
-    |safe or Markup. Phishing URLs are text (ui.url_text), never links. Styles: static/triage.css. -#}
+{#- Triage macros: queue rows of /review, list rows of /domains, the evidence pane of /review and the evidence
+    blocks it shares with domain.html. Every value is autoescaped (hostnames, titles, URLs, AI text and CT strings
+    come from attackers). Never |safe or Markup. Phishing URLs are text (ui.url_text), never links.
+    Styles: static/triage.css. Behaviour: static/triage.js (review only). -#}
 {% import "_ui.html" as ui %}
 
-{#- Kept for overview.html, bot_index.html and czds_index.html: the design-system pills. -#}
-{% macro tier_pill(tier) -%}{{ ui.tier_pill(tier) }}{%- endmacro %}
-{% macro status_pill(status) -%}{{ ui.status_pill(status) }}{%- endmacro %}
-
-{#- AI page verdict -> badge kind (icon and tone): phishing = red triangle, suspicious = amber !, benign or parked =
-    green shield, a failed check or no verdict = grey x. -#}
+{#- AI page verdict -> badge kind (icon and tone): phishing = a white triangle on ink, suspicious = !, benign or
+    parked = shield, a failed check or no verdict = grey x. -#}
 {% set VKIND = {"phishing": "danger", "suspicious": "alert", "benign": "protected", "parked": "protected", "error": "unknown"} %}
-{% set VNAME = {"phishing": "Phishing", "suspicious": "Suspicious", "benign": "Benign", "parked": "Parked", "error": "Check failed"} %}
 
-{#- One domain as a table row (overview live feed; 7 columns: seen, tier, score, hostname, brand, checks, status).
-    The <tr data-id="N"> form is what the integration tests and the live feed script look for. -#}
-{% macro domain_row(r) -%}
-<tr data-id="{{ r.id }}">
-  <td class="muted nowrap">{{ ui.ago(r.first_seen) }}</td>
-  <td>{{ ui.tier_pill(r.tier) }}</td>
-  <td class="num">{{ r.score }}{% if r.final_score is not none %} <span class="muted" title="Combined score">/ {{ r.final_score }}</span>{% endif %}</td>
-  <td class="dom"><a href="/domain/{{ r.id }}">{{ r.hostnames[0] if r.hostnames else r.registered_domain }}</a>{% if r.unicode_domain %}<span class="dom-alt">{{ r.unicode_domain }}</span>{% endif %}</td>
-  <td>{{ r.brand_id or '' }}</td>
-  <td>{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }} {% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}</td>
-  <td>{{ ui.status_pill(r.status) }}</td>
-</tr>
+{#- The signals known so far as list items: the tier, the page state and the AI verdict. One that is not known yet is
+    left out: missing_note says what is missing and why. -#}
+{% macro signal_items(d) -%}
+<li>{{ ui.tier_pill(d.tier) }}</li>
+{%- if d.live_state and d.live_state != 'unknown' %}<li>{{ ui.live_pill(d.live_state) }}</li>{% endif %}
+{%- if d.ai_verdict %}<li>{{ ui.verdict_pill(d.ai_verdict, d.ai_confidence) }}</li>{% endif %}
 {%- endmacro %}
 
-{#- A small score ring (thin arc in the tier's colour, the number in the middle). Decorative: the number is text. -#}
-{% macro score_ring(value, tone="amber", title=None) -%}
-{%- set g = gauge_geom(value, 100) -%}
-<span class="ring ring--{{ tone }}"{% if title %} title="{{ title }}"{% endif %}>
-  <svg class="ring-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path class="ring-track" d="{{ g.track }}" fill="none" stroke-width="6" stroke-linecap="round"/>{% if g.arc %}<path class="ring-arc" d="{{ g.arc }}" fill="none" stroke-width="7" stroke-linecap="round"/>{% endif %}</svg>
-  <span class="ring-n">{{ value if value is not none else '-' }}</span>
-</span>
+{#- A score's band: red from 80 (strong evidence), amber from 50, muted below. The names are the historical tone
+    slots; a band only changes the weight of the number (triage.css .n--red, .n--amber, .n--muted). -#}
+{% macro score_tone(v) -%}
+{{ 'red' if v is not none and v >= 80 else ('amber' if v is not none and v >= 50 else 'muted') }}
 {%- endmacro %}
 
-{#- /domains: 8 columns (seen, tier, score, combined, domain, brand, page and AI, status). -#}
+{#- A domain's current score, the combined one when there is one: the number and, under it, which score it is. -#}
+{% macro score_tile(d) -%}
+{%- set combined = d.final_score is not none -%}
+{%- set sc = d.final_score if combined else d.score -%}
+<div class="score-tile" title="{{ 'Combined score (domain, page and AI)' if combined else 'Domain-name score' }}, out of 100"><span class="visually-hidden">{{ 'Combined score' if combined else 'Domain-name score' }}: </span><span class="score-tile-n n--{{ score_tone(sc) }}">{{ sc }}</span><span class="score-tile-l" aria-hidden="true">{{ 'combined' if combined else 'name only' }}</span></div>
+{%- endmacro %}
+
+{#- The same for /review, as plain values. -#}
+{% macro score_now(d) -%}{{ d.final_score if d.final_score is not none else d.score }}{%- endmacro %}
+{% macro score_name(d) -%}{{ 'Combined score' if d.final_score is not none else 'Domain-name score' }}{%- endmacro %}
+
+{#- /domains: 8 columns (seen, tier, score, combined, domain, brand, page and AI, decision). The <tr data-id="N">
+    form is what the integration tests look for; the domain link is the row's target for j / k / o. An open domain
+    is the normal case, so its decision is plain words; a decided one gets the pill. The .c-l labels name the two
+    scores on the phone cards, which have no column heads: the combined score stands in the corner and the name
+    score moves down to the facts, or takes the corner while there is no combined one. -#}
 {% macro list_row(r) -%}
-<tr data-id="{{ r.id }}">
+<tr data-id="{{ r.id }}"{% if r.status != 'open' %} class="is-decided"{% endif %}>
   <td class="muted nowrap c-seen">{{ ui.ago(r.first_seen) }}</td>
-  <td class="c-tier">{{ ui.tier_pill(r.tier) }}</td>
-  <td class="num c-score" data-label="score">{{ r.score }}</td>
-  <td class="num c-final" data-label="combined">{% if r.final_score is not none %}<span class="c-final-n c-final-n--{{ 'red' if r.final_score >= 80 else ('amber' if r.final_score >= 50 else 'muted') }}">{{ r.final_score }}</span>{% else %}<span class="muted" title="Not computed yet">-</span>{% endif %}</td>
+  <td>{{ ui.tier_pill(r.tier) }}</td>
+  {%- set combined = r.final_score is not none %}
+  <td class="num c-score{{ ' c-score--2nd' if combined }}"><span class="c-l{{ ' visually-hidden' if not combined }}">name<span class="visually-hidden"> score</span> </span>{{ r.score }}</td>
+  <td class="num c-final">{% if combined %}<span class="c-l visually-hidden">combined score </span><span class="n--{{ score_tone(r.final_score) }}">{{ r.final_score }}</span>{% else %}<span class="muted" title="Not computed yet">-</span>{% endif %}</td>
   <td class="dom-cell"><a class="dom" href="/domain/{{ r.id }}">{{ r.hostnames[0] if r.hostnames else r.registered_domain }}</a>{% if r.unicode_domain %}<span class="dom-alt">{{ r.unicode_domain }}</span>{% endif %}</td>
   <td class="c-brand">{{ r.brand_id or '' }}</td>
   <td class="signals">{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}</td>
-  <td class="c-status">{{ ui.status_pill(r.status) }}</td>
+  <td class="c-status">{% if r.status == 'open' %}<span class="muted" title="Review decision">open</span>{% else %}{{ ui.status_pill(r.status) }}{% endif %}</td>
 </tr>
 {%- endmacro %}
 
-{#- /review queue: one glass list item (a grid row of the queue table). The link opens the domain page without
-    JS; triage.js loads the evidence pane instead. `selected` marks the row whose evidence the page shows. -#}
-{% macro queue_row(r, selected=None, qs="") -%}
-{%- set host = r.hostnames[0] if r.hostnames else r.registered_domain -%}
-{%- set sc = r.final_score if r.final_score is not none else r.score -%}
+{#- A hostname with its registered domain set apart: what stands before it ("my.gov.au.") is muted and the registered
+    domain, the name a decision is about, stays in one piece. In the queue and as the title of the evidence, so the
+    two read the same. A hostname outside the registered domain is not a longer form of it: evidence_pane names it on
+    a line of its own. -#}
+{% macro host_name(d) -%}
+{%- set host = d.hostnames[0] if d.hostnames else d.registered_domain -%}
+{%- set reg = d.registered_domain -%}
+{%- if host != reg and host.endswith("." ~ reg) %}<span class="host-sub">{{ host[:host | length - reg | length] }}</span>{% endif -%}
+<span class="host-reg">{{ reg }}</span>
+{%- endmacro %}
+
+{#- A page state in a word, for the rows without a verdict. A state that is not here is not known, and nothing stands for it. -#}
+{% set PAGE_WORD = {"live": "live", "down": "down", "no_dns": "no DNS", "blocked": "blocked"} %}
+
+{#- ", 96% sure" after a verdict. A failed check has none: its number says how sure the AI is that it could not judge the page. -#}
+{% macro ai_sure(d) -%}
+{%- if d.ai_verdict not in (none, 'error') and d.ai_confidence is not none %}, {{ '%.0f' % (d.ai_confidence * 100) }}% sure{% endif -%}
+{%- endmacro %}
+
+{#- /review queue: one row of the queue, two lines: the hostname; then the brand and the age on the left, what came of
+    the page in a word (the AI verdict, or the page state while there is none) and the score on the right. The queue is
+    the companion of the evidence, so the rest (the tier, the page state behind a verdict, how sure the AI is) is in the
+    link's tooltip and in hidden text. The link opens the domain page without JS and covers the whole row; triage.js loads
+    the evidence pane instead. `selected` marks the row whose evidence the page shows. tier_mark: the list is not in the
+    order of the tiers, so a high-tier row carries its orange mark; otherwise none, because every row at the top has it. -#}
+{% macro queue_row(r, selected=None, qs="", tier_mark=False) -%}
+{%- set sc = score_now(r) | int -%}
+{%- set page = PAGE_WORD.get(r.live_state) -%}
+{%- set verdict = 'check failed' if r.ai_verdict == 'error' else r.ai_verdict -%}
+{%- set sure = ai_sure(r) -%}
+{#- data-flags: which of the header's quick-filter counts (High tier, Live pages, AI phishing) this row is in, so
+    triage.js can keep those numbers right after a decision or an undo -#}
+{%- set flags = [] -%}
+{%- if r.tier == 'high' %}{% set _ = flags.append('high') %}{% endif -%}
+{%- if r.live_state == 'live' %}{% set _ = flags.append('live') %}{% endif -%}
+{%- if r.ai_verdict == 'phishing' %}{% set _ = flags.append('ai') %}{% endif -%}
 <tr data-id="{{ r.id }}">
-  <td class="q-score num">{{ score_ring(sc, 'red' if r.tier == 'high' else 'amber', 'Combined score' if r.final_score is not none else 'Domain-name score') }}</td>
   <td class="q-main">
-    <a class="q-link dom" href="/domain/{{ r.id }}" data-evidence="/review/evidence/{{ r.id }}" data-select="?{{ qs }}{{ '&' if qs }}id={{ r.id }}"{% if r.id == selected %} aria-current="true"{% endif %}>{{ host }}</a>
+    <a class="q-link dom" href="/domain/{{ r.id }}" data-evidence="/review/evidence/{{ r.id }}" data-select="?{{ qs }}{{ '&' if qs }}id={{ r.id }}" data-flags="{{ flags | join(' ') }}" title="{{ score_name(r) }} {{ sc }}, {{ r.tier }} tier{% if page %}, page {{ page }}{% endif %}{% if verdict %}, AI {{ verdict }}{{ sure }}{% endif %}"{% if r.id == selected %} aria-current="true"{% endif %}>{{ host_name(r) }}</a>
     {%- if r.unicode_domain %}<span class="dom-alt">{{ r.unicode_domain }}</span>{% endif %}
-    <span class="q-meta">{{ ui.tier_pill(r.tier) }}{% if r.live_state == 'live' %}{{ ui.live_pill('live') }}{% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}{% if r.brand_id %}<span class="q-brand">{{ r.brand_id }}</span>{% endif %}</span>
   </td>
-  <td class="q-seen muted nowrap">{{ ui.ago(r.first_seen) }}</td>
+  <td class="q-who">{% if r.brand_id %}<span class="q-brand">{{ r.brand_id }}</span> {% endif %}{{ ui.ago(r.first_seen) }}</td>
+  <td class="q-state">{% if tier_mark and r.tier == 'high' %}<span class="mark mark--high" aria-hidden="true"></span>{% endif %}<span class="visually-hidden">{{ r.tier }} tier, </span>
+    {%- if verdict %}{% if page %}<span class="visually-hidden">page {{ page }}, </span>{% endif %}<span class="visually-hidden">AI </span>{{ verdict }}<span class="visually-hidden">{{ sure }}</span>
+    {%- elif page %}<span class="visually-hidden">page </span>{{ page }}{% endif %}</td>
+  <td class="q-score n--{{ score_tone(sc) }}"><span class="visually-hidden">{{ score_name(r) }}: </span>{{ sc }}</td>
 </tr>
 {%- endmacro %}
 
 {#- ---- evidence blocks (used by the evidence pane and domain.html) ------------------------------------ -#}
 
-{#- The domain name in monospace, for rn/m and l/1 look-alikes, under the light headline. -#}
+{#- The domain name in monospace, for rn/m and l/1 look-alikes, under the headline. -#}
 {% macro exact_name(name) -%}
-<p class="exact"><span class="exact-l">Exact spelling</span> <span class="dom dom--exact">{{ name }}</span></p>
+<p class="exact"><span class="exact-l">Exact spelling</span> <span class="exact-pair"><span class="dom dom--exact">{{ name }}</span>{{ ui.icon_button("copy", "Copy the exact name", js_only=True, size="sm", class_="exact-copy", data={"copy": name}) }}</span></p>
 {%- endmacro %}
 
-{% macro asks_list(asks, empty_text="Nothing: the snapshots show no password, code or card fields.") -%}
+{#- How we know that the page asks for something. -#}
+{% macro ask_source(a) -%}{{ 'form fields and AI' if a.form and a.ai else ('form fields' if a.form else 'AI only') }}{%- endmacro %}
+
+{% macro asks_list(asks) -%}
 {%- if asks -%}
 <ul class="asks">
   {%- for a in asks %}
   {%- set red = a.key != 'personal_info' %}
-  <li class="ask ask--{{ 'red' if red else 'amber' }}">{{ ui.icon('danger' if red else 'alert', 'ask-ico') }}<span class="ask-label">{{ a.label }}</span><span class="ask-src">{% if a.form and a.ai %}form fields and AI{% elif a.form %}form fields{% else %}AI only{% endif %}</span></li>
+  <li class="ask ask--{{ 'red' if red else 'amber' }}">{{ ui.icon('danger' if red else 'alert', 'ask-ico') }}<span class="ask-label">{{ a.label }}</span><span class="ask-src">{{ ask_source(a) }}</span></li>
   {%- endfor %}
 </ul>
-{%- else -%}<p class="ev-none ev-none--ok">{{ ui.icon('shield', 'ask-ico ask-ico--ok') }}<span>{{ empty_text }}</span></p>{%- endif -%}
+{%- else -%}<p class="ev-none ev-none--ok">{{ ui.icon('shield', 'ask-ico ask-ico--ok') }}<span>Nothing: no password, code or card fields.</span></p>{%- endif -%}
 {%- endmacro %}
 
-{#- The AI page verdict as a glass badge with its icon, then the explanation (AI text: escaped, shown as prose). -#}
+{#- What is still missing from the evidence ("No screenshot or AI verdict yet."), and the reason. Both render nothing
+    when it is all there. -#}
+{% macro missing_what(ev) -%}
+{%- set d = ev.d -%}
+{%- set gone = [] -%}
+{%- if not ev.shot %}{% set _ = gone.append("screenshot") %}{% endif -%}
+{%- if not d.ai_verdict %}{% set _ = gone.append("AI verdict") %}{% endif -%}
+{%- if d.final_score is none %}{% set _ = gone.append("combined score") %}{% endif -%}
+{%- if gone %}No {{ gone[:-1] | join(', ') }}{{ ' or ' if gone | length > 1 }}{{ gone[-1] }}{{ ' yet' if not (ev.latest and gone == ['screenshot']) }}.{% endif -%}
+{%- endmacro %}
+{% macro missing_why(ev) -%}
+{%- set d = ev.d -%}
+{%- if ev.shot and d.ai_verdict and d.final_score is not none -%}
+{%- elif ev.shot and not d.ai_verdict -%} The judge looks at a snapshot within a few minutes of the fetch.
+{%- elif ev.shot -%} The combined score is worked out soon after the fetch.
+{%- elif ev.latest and ev.latest.error -%} The last fetch failed: <span class="mono">{{ ev.latest.error }}</span>
+{%- elif ev.latest -%} The page loaded, but no picture of it was kept.
+{%- elif d.dns_state in (none, 'unknown') -%} The name has not been looked up yet, so there is nothing to fetch.
+{%- elif d.dns_state != 'resolves' -%} The name does not resolve ({{ d.dns_state }}), so there is nothing to fetch.
+{%- elif d.tier == 'watch' and d.status != 'confirmed' -%} The fetcher visits domains of the review and high tiers.
+{%- else -%} The fetcher has not visited it yet.
+{%- endif -%}
+{%- endmacro %}
+
+{#- Both in one strip, in place of an empty box for each thing that is missing (domain.html). -#}
+{% macro missing_note(ev) -%}
+{%- set what = missing_what(ev) -%}
+{%- if what -%}
+<p class="ev-missing"><span class="ev-missing-l">{{ what }}</span> {{ missing_why(ev) }}</p>
+{%- endif -%}
+{%- endmacro %}
+
+{#- Whether there is anything to say about what the page asks for: a snapshot that loaded, or the AI's word for it. -#}
+{% macro page_seen(ev) -%}
+{{ '1' if ev.asks or ev.pages | rejectattr('error') | list }}
+{%- endmacro %}
+
+{#- The AI page verdict on one line (its badge, how sure it is, the brand it imitates), then the explanation
+    (AI text: escaped, shown as prose). -#}
 {% macro ai_block(d, ai) -%}
 {%- set v = d.ai_verdict -%}
 {%- set kind = VKIND.get(v, 'unknown') -%}
-<div class="ai-verdict ai-verdict--{{ kind }}">
+<div class="ai-verdict">
   <div class="ai-head">
-    {{ ui.badge(kind, ("AI verdict: " ~ v) if v else "No AI verdict", size="lg", class_="ai-badge") }}
-    <div class="ai-head-text">
-      {%- if v %}
-      <p class="ai-name">AI {{ v }}{% if d.ai_confidence is not none %}<span class="of"> {{ '%.0f' % (d.ai_confidence * 100) }}% sure</span>{% endif %}</p>
-      {%- else %}
-      <p class="ai-name ai-name--none">Not judged yet</p>
-      {%- endif %}
-      {%- if d.ai_brand %}<p class="ai-sub">imitates <span class="ai-brand">{{ d.ai_brand }}</span></p>{% endif %}
-    </div>
+    {{ ui.badge(kind, "AI verdict: " ~ v, class_="ai-badge") }}
+    <p class="ai-name">{{ v | capitalize }}{% if d.ai_confidence is not none %}, {{ '%.0f' % (d.ai_confidence * 100) }}% sure{% endif %}</p>
+    {%- if d.ai_brand %}<p class="ai-sub">imitates {{ d.ai_brand }}</p>{% endif %}
   </div>
   {% if ai and ai.explanation %}<p class="ai-why"><span class="visually-hidden">AI explanation: </span>{{ ai.explanation }}</p>
-  {% elif v %}<p class="muted ev-none">No explanation was stored with this verdict.</p>
-  {% else %}<p class="muted ev-none">No AI page verdict yet. The judge looks at snapshots that loaded, within a few minutes of the fetch.</p>{% endif %}
+  {% else %}<p class="muted ev-none">No explanation was stored with this verdict.</p>{% endif %}
 </div>
 {%- endmacro %}
 
@@ -110,46 +180,46 @@
 <table class="data points"{% if label %} aria-label="{{ label }}"{% endif %}>
   <tbody>
   {%- for r in reasons or [] %}
-    <tr><td class="num pts{{ ' pts--neg' if (r.points or 0) < 0 }}">{{ ('%+d' % r.points) if signed else ('+%d' % r.points) }}</td><td class="sans">{{ r.why }}</td></tr>
+    <tr><td class="num pts{{ ' pts--neg' if (r.points or 0) < 0 }}">{{ ('%+d' % r.points) if signed else ('+%d' % r.points) }}</td><td>{{ r.why }}</td></tr>
   {%- endfor %}
     <tr class="points-total"><td class="num"><b>{{ total }}</b></td><td><b>{{ total_label }}</b>{% if caller is defined %} {{ caller() }}{% endif %}</td></tr>
   </tbody>
 </table>
 {%- endmacro %}
 
-{#- The combined score: a small gauge ring (green to red as it rises) next to the points that make it up. -#}
+{#- The points that make up the combined score. The score itself is at the top of the pane and the page. -#}
 {% macro score_block(d) -%}
-<div class="score">
-{%- if d.final_score is not none -%}
-  {{ ui.gauge(d.final_score, 100, "domain + page + AI", shown_total="100", size="sm") }}
-  <div class="score-list">
-  {% call points_table(d.final_reasons, d.final_score, "combined score", label="Combined score breakdown") %}{% if d.final_score_at %}<span class="muted">{{ ui.ago(d.final_score_at) }}</span>{% endif %}{% endcall %}
-  </div>
-{%- else -%}
-  {{ ui.gauge(d.score, 100, "domain name only", shown_total="100", size="sm") }}
-  <div class="score-list">
-  <p class="muted ev-none">No combined score yet: it is worked out once the page has been fetched or judged.</p>
-  </div>
-{%- endif -%}
-</div>
+{% call points_table(d.final_reasons, d.final_score, "combined score", label="Combined score breakdown") %}{% if d.final_score_at %}<span class="muted">{{ ui.ago(d.final_score_at) }}</span>{% endif %}{% endcall %}
 {%- endmacro %}
 
 {% macro why_block(d) -%}
-{% call points_table(d.reasons, d.score, "domain score", signed=False, label="Why it was flagged") %}{% if d.page_score is not none %}<span class="muted">page {{ d.page_score }}</span>{% endif %}{% endcall %}
+{% call points_table(d.reasons, d.score, "domain score", signed=False, label="Why it was flagged") %}{% if d.page_score is not none %}<span class="muted">(page features {{ d.page_score }})</span>{% endif %}{% endcall %}
 {%- endmacro %}
 
 {#- What the blocklist would list if this domain is confirmed (shown before the reviewer confirms). -#}
 {% macro blocklist_block(d, bl_scope) -%}
 {%- if d.blocklisted -%}
-<p class="bl-state bl-state--on">{{ ui.icon('danger', 'bl-ico tone-red') }}<span>On the blocklist{% if d.blocklist_expires_at %}, listed until {{ d.blocklist_expires_at | utc('%Y-%m-%d') }}{% endif %}.</span></p>
+<p class="bl-state">{{ ui.icon('danger', 'bl-ico') }}<span>On the blocklist{% if d.blocklist_expires_at %}, listed until {{ d.blocklist_expires_at | utc('%Y-%m-%d') }}{% endif %}.</span></p>
 {%- elif d.blocklist_excluded -%}
 <p class="bl-state">{{ ui.icon('unknown', 'bl-ico tone-muted') }}<span>Kept off the blocklist: excluded by {{ d.blocklist_excluded_by or '?' }}.</span></p>
 {%- else -%}
-<p class="bl-state muted">{{ ui.icon('dot', 'bl-ico') }}<span>Not on the blocklist.</span></p>
+<p class="bl-state">{{ ui.icon('dot', 'bl-ico tone-muted') }}<span>Not on the blocklist.</span></p>
 {%- endif %}
 {%- if bl_scope and not d.blocklisted and d.status != 'false_positive' and d.status != 'benign' %}
-<p class="bl-scope">if confirmed: {% if bl_scope.wildcard %}the whole domain <span class="dom">{{ d.registered_domain }}</span> and everything under it{% else %}only these hostnames: <span class="dom">{{ bl_scope.hosts | join(', ') or 'none' }}</span> ({{ bl_scope.why }}){% endif %}</p>
+{%- set bh = bl_scope.hosts or [] %}
+<p class="bl-scope"><span class="bl-scope-l">If confirmed:</span>
+  {%- if bl_scope.wildcard %} the whole domain <span class="dom">{{ d.registered_domain }}</span> and everything under it.
+  {%- elif not bh %} nothing, it has no hostname of its own to list.
+  {%- elif bh | length <= 2 %} only {{ 'the hostname' if bh | length == 1 else 'the 2 hostnames' }} seen, <span class="dom">{{ bh | join(', ') }}</span>.
+  {%- else %} only the {{ bh | length }} hostnames seen (listed under Hostnames seen).{% endif %}</p>
+{%- if not bl_scope.wildcard and bl_scope.why %}<p class="bl-why">Not the whole domain: {{ bl_scope.why }}.</p>{% endif %}
 {%- endif -%}
+{%- endmacro %}
+
+{#- "3 hostnames, 96 sightings": two separate counts, because "3 of 96" would read as a share of the sightings. -#}
+{% macro hosts_count(d) -%}
+{%- set n = (d.hostnames or []) | length -%}
+{{ n }} {{ 'hostname' if n == 1 else 'hostnames' }}, {{ d.sightings }} {{ 'sighting' if d.sightings == 1 else 'sightings' }}
 {%- endmacro %}
 
 {% macro hostnames_block(d, limit=None) -%}
@@ -157,17 +227,16 @@
 <ul class="hosts">
   {%- for h in (hs[:limit] if limit else hs) %}<li class="dom">{{ h }}</li>{% endfor %}
 </ul>
-{%- if limit and hs | length > limit %}<p class="muted">{{ hs | length - limit }} more on the domain page.</p>{% endif -%}
+{%- if limit and hs | length > limit %}<p class="hosts-more">{{ hs | length - limit }} more on the domain page.</p>{% endif -%}
 {%- endmacro %}
 
-{#- Screenshot area: the newest desktop capture in a large rounded browser-style frame (its URL as text, never a
-    link), the newest mobile capture beside it in a phone-shaped frame. -#}
+{#- Screenshot area: the newest desktop capture in a light browser frame whose address bar holds the final URL (in
+    full, as text, never a link), the newest mobile capture beside it in a phone-shaped frame. -#}
 {% macro shots_block(ev) -%}
-{%- if ev.shot -%}
 {%- set s = ev.shot -%}
 <div class="ev-shots{{ ' ev-shots--two' if ev.shot_mobile }}">
   <div class="frame{{ ' frame--phone' if s.user_agent_profile == 'mobile' }}">
-    <div class="frame-bar" aria-hidden="true"><span class="frame-dots"><i></i><i></i><i></i></span><span class="frame-url">{{ s.final_url or s.url }}</span></div>
+    <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-url"><span class="visually-hidden">Final URL: </span>{{ s.final_url or s.url }}</span></div>
     {{ ui.shot(s.id, "Screenshot of " ~ (s.final_url or s.url), caption=((s.user_agent_profile or 'desktop') | capitalize) ~ " capture, " ~ (s.fetched_at | ago), profile=s.user_agent_profile) }}
   </div>
   {%- if ev.shot_mobile %}
@@ -176,115 +245,391 @@
   </div>
   {%- endif %}
 </div>
-<p class="ev-url"><span class="ev-url-l">Final URL</span> {{ ui.url_text(s.final_url or s.url) }}{% if s.title %} <span class="ev-url-l">Title</span> <span class="ev-title-text">{{ s.title }}</span>{% endif %}</p>
-{%- else -%}
-<div class="ev-noshot">
-  {{ ui.badge('unknown', 'No screenshot', size="lg") }}
-  <p class="ev-noshot-title">No screenshot yet</p>
-  {%- if ev.latest and ev.latest.error %}
-  <p class="muted">The last fetch failed: <span class="mono">{{ ev.latest.error }}</span></p>
-  {%- elif ev.d.dns_state != 'resolves' %}
-  <p class="muted">The name does not resolve ({{ ev.d.dns_state }}), so the fetcher has nothing to load. It is re-checked on its schedule.</p>
-  {%- else %}
-  <p class="muted">The fetcher snapshots review and high domains that resolve. Decide from the name and the details below, or wait for the next fetch.</p>
-  {%- endif %}
-</div>
-{%- endif -%}
+{%- if s.title %}<p class="ev-page-title"><span class="muted">Page title</span> {{ s.title }}</p>{% endif %}
 {%- endmacro %}
 
 {#- The domain's way through the pipeline: seen in CT, fetched, live, AI judged, decided, reported, taken down.
-    Reached steps are lit and say when; the rest are hollow. An ordered list, so it reads as text too. -#}
+    Reached steps are ink dots and say when (the first fetch and the first AI verdict, not the newest), the
+    last one reached has a ring, the rest are hollow. An ordered list, so it reads as text too. -#}
 {% macro lifecycle(d, ev) -%}
 {%- set decided = d.status != 'open' -%}
 {%- set steps = [
-  ("Seen in CT" if d.source == 'ct' else "Found via " ~ d.source, d.first_seen, "teal"),
-  ("Page fetched", ev.latest.fetched_at if ev.latest else None, "teal"),
-  ("Page live", d.first_live_at, "red"),
-  ("AI judged", ev.ai_page.fetched_at if ev.ai_page else (d.final_score_at if d.ai_verdict else None), "violet"),
-  ({"confirmed": "Confirmed", "false_positive": "False positive", "benign": "Benign"}.get(d.status, "Decided"), d.status_changed_at if decided else None, "red" if d.status == 'confirmed' else "green"),
-  ("Reported", d.reported_at, "violet"),
-  ("Taken down", d.takedown_at, "teal"),
+  ("Seen in CT" if d.source == 'ct' else "Found via " ~ d.source, d.first_seen),
+  ("Page fetched", ev.first_fetch),
+  ("Page live", d.first_live_at),
+  ("AI judged", ev.first_judged or (ev.ai_page.fetched_at if ev.ai_page else (d.final_score_at if d.ai_verdict else None))),
+  ({"confirmed": "Confirmed", "false_positive": "False positive", "benign": "Benign"}.get(d.status, "Decided"), d.status_changed_at if decided else None),
+  ("Reported", d.reported_at),
+  ("Taken down", d.takedown_at),
 ] -%}
+{%- set reached = [] -%}
+{%- for label, ts in steps %}{% if ts is not none or (loop.index == 5 and decided) %}{% set _ = reached.append(loop.index) %}{% endif %}{% endfor -%}
 <ol class="life" aria-label="Pipeline for this domain">
-  {%- for label, ts, tone in steps %}
-  {%- set done = ts is not none or (loop.index == 5 and decided) %}
-  <li class="life-step{{ ' is-done life-step--' ~ tone if done }}"><span class="life-dot" aria-hidden="true"></span><span class="life-l">{{ label }}</span><span class="life-t">{% if ts %}{{ ui.ago(ts) }}{% elif done %}done{% else %}<span class="visually-hidden">not yet</span><span aria-hidden="true">-</span>{% endif %}</span></li>
+  {%- for label, ts in steps %}
+  {%- set done = loop.index in reached %}
+  <li class="life-step{{ ' is-done' if done }}{{ ' is-last' if reached and loop.index == reached[-1] }}"><span class="life-dot" aria-hidden="true"></span><span class="life-l">{{ label }}</span><span class="life-t">{% if ts %}{{ ui.ago(ts) }}{% elif done %}done{% else %}<span class="visually-hidden">not yet</span><span aria-hidden="true">-</span>{% endif %}</span></li>
   {%- endfor %}
 </ol>
 {%- endmacro %}
 
+{#- The name as the certificate log has it: the exact spelling, how a browser displays it, the hostname it was seen as. -#}
+{% macro names_block(d) -%}
+<div class="ev-names">
+  {{ exact_name(d.registered_domain) }}
+  {%- if d.unicode_domain and d.unicode_domain != d.registered_domain %}<p class="ev-idn">Displayed as: <span class="dom">{{ d.unicode_domain }}</span></p>{% endif %}
+  {%- set hs = d.hostnames or [] %}
+  {%- if hs and hs[0] != d.registered_domain %}<p class="ev-seen-as"><span class="exact-l">Seen as</span> <span class="dom">{{ hs[0] }}</span>{% if hs | length > 1 %} <span class="ev-seen-more">and {{ hs | length - 1 }} more</span>{% endif %}</p>{% endif %}
+</div>
+{%- endmacro %}
+
 {#- ---- the evidence pane of /review ------------------------------------------------------------------ -#}
+
+{#- What the page asks visitors for and, once for all of it, how we know: "Asks for a password and card details (form
+    and AI)." Which of the two saw what is in the tooltip and read out, so the sentence keeps to one line. "Asks for no
+    password" needs a newest snapshot of each kind that loaded and a page the AI could read: after a failed fetch the line
+    says what an earlier snapshot asked for, or nothing. -#}
+{% macro asks_sentence(ev) -%}
+{%- set want = [] -%}{%- set each = [] -%}
+{%- for a in ev.asks %}
+{%- set _ = want.append(("a " if a.key == "password" or (a.key == "otp" and loop.first) else "") ~ a.label) %}
+{%- set _ = each.append(a.label ~ ": " ~ ask_source(a)) %}
+{%- endfor -%}
+{%- if want -%}
+{%- set n = want | length -%}{%- set form = ev.asks | selectattr("form") | list | length -%}{%- set ai = ev.asks | selectattr("ai") | list | length -%}
+{%- set same = form in (0, n) and ai in (0, n) -%}
+Asks for {{ words(want) }} <span class="case-src" title="{{ ask_source(ev.asks[0]) if same else each | join('; ') }}">(
+{%- if same %}{{ "form and AI" if form and ai else ("form" if form else "AI only") }}
+{%- else %}{{ "form, partly AI" if form == n else ("AI, partly form" if ai == n else "form or AI") }}<span class="visually-hidden">, {{ each | join("; ") }}</span>{% endif %})</span>.
+{%- elif ev.d.ai_verdict != "error" -%}
+{%- set newest = {} -%}
+{%- for p in ev.pages %}{% set _ = newest.setdefault(p.user_agent_profile or "desktop", p) %}{% endfor -%}
+{%- set loaded = ev.pages | rejectattr("error") | list -%}
+{%- if loaded and not newest.values() | selectattr("error") | list -%}Asks for no password, code or card.
+{%- else -%}
+{%- for key, label in (("has_password_field", "a password"), ("has_otp_field", "a one-time code"), ("has_card_field", "card details")) %}
+{%- if loaded | selectattr(key) | list %}{% set _ = want.append(label) %}{% endif %}
+{%- endfor -%}
+{%- if want -%}An earlier snapshot asked for {{ words(want) }} <span class="case-src">(form)</span>.{%- endif -%}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{#- A list in words: "a password, one-time code and card details". -#}
+{% macro words(items) -%}
+{{ items[:-1] | join(", ") }}{{ " and " if items | length > 1 }}{{ items[-1] }}
+{%- endmacro %}
+
+{#- Why there is no picture, no verdict or no combined score, as far as the stored rows tell; nothing when all three are
+    there. The judge notes on a snapshot why it left it out, and takes only open domains and snapshots of the last three
+    days, so a verdict is never promised that will not come. -#}
+{% macro case_gap(ev) -%}
+{%- set d = ev.d -%}{%- set p = ev.latest -%}
+{%- if p and p.error and not (ev.shot and d.ai_verdict) -%}The last fetch failed: <span class="mono">{{ p.error }}</span>
+{%- elif not p and d.dns_state == 'error' -%}The last name lookup failed, so nothing was fetched.
+{%- elif not p and d.dns_state == 'resolves' and d.status in ('false_positive', 'benign') -%}It was decided before a first fetch.
+{%- elif not ev.shot -%}{{ missing_why(ev) }}
+{%- elif not d.ai_verdict -%}
+{%- set said = p.ai_result or {} -%}
+{%- if said.skipped -%}The newest snapshot was not judged: {{ said.skipped }}.
+{%- elif said.error or said.invalid -%}The AI check of the newest snapshot did not work{% if said.error %}: <span class="mono">{{ said.error }}</span>{% else %}.{% endif %}
+{%- elif d.status != 'open' -%}Decided domains are not judged.
+{%- elif d.tier == 'watch' -%}The judge reads domains of the review and high tiers.
+{%- elif (now() - p.fetched_at).total_seconds() > 72 * 3600 -%}The newest snapshot was not judged in time.
+{%- else -%}The newest snapshot waits for the judge, normally for a few minutes.
+{%- endif -%}
+{%- elif d.final_score is none and d.status == 'open' -%}The combined score is worked out soon after the fetch.
+{%- endif -%}
+{%- endmacro %}
+
+{#- The case in a sentence: the AI verdict and how sure it is, what the page asks for, whom it imitates; under it the
+    AI's reason. While there is no verdict the line says what is missing and why, in the same place. That a score is of
+    the name only stands beside the score (case_facts). -#}
+{% macro case_text(ev) -%}
+{%- set d = ev.d -%}
+{%- set kind = VKIND.get(d.ai_verdict, "unknown") -%}
+{%- set asks = asks_sentence(ev) -%}
+{%- set gap = case_gap(ev) -%}
+<p class="case-sum"><span class="case-verdict case-verdict--{{ d.ai_verdict or 'none' }}">{{ ui.icon(ui.KIND[kind][0] if d.ai_verdict else "clock", "case-ico") }}
+  {%- if d.ai_verdict %}<span class="visually-hidden">AI verdict: </span>{{ 'The AI could not judge it' if d.ai_verdict == 'error' else d.ai_verdict | capitalize }}{{ ai_sure(d) }}.
+  {%- else %}No {{ 'screenshot or ' if not ev.shot }}AI verdict{{ ' yet' if d.status == 'open' }}.{% endif %}</span>
+  {%- if asks %} {{ asks }}{% endif %}
+  {%- if d.ai_brand %} Imitates {{ d.ai_brand }}.{% endif %}</p>
+{%- if ev.ai and ev.ai.explanation and d.ai_verdict %}
+<p class="case-why"><span class="visually-hidden">AI explanation: </span>{{ ev.ai.explanation }}</p>
+{%- elif d.ai_verdict and d.ai_verdict != 'error' %}
+<p class="case-why">No explanation was stored with this verdict.</p>
+{%- endif %}
+{%- if gap %}
+<p class="case-why">{% if d.ai_verdict and not ev.shot %}No screenshot{{ ' yet' if not ev.latest and d.status == 'open' }}. {% endif %}{{ gap }}
+  {%- if not ev.shot and ev.latest and not ev.latest.error and ev.latest.title %} Its title: <span class="case-ink">{{ ev.latest.title }}</span>{% endif %}</p>
+{%- endif %}
+{%- endmacro %}
+
+{#- Where the page stands. Before the fetcher has an answer of its own the name's lookup or the failed fetch says it,
+    so this never contradicts the reason that case_gap gives. -#}
+{% macro page_state(ev) -%}
+{%- set d = ev.d -%}
+{#- the fetcher visits only names that resolve, so a page that was live keeps that state when its name is gone -#}
+{%- if d.live_state == 'live' and d.dns_state == 'nxdomain' -%}does not resolve<span class="muted">, was live before</span>
+{%- elif d.live_state in PAGE_WORD -%}{{ PAGE_WORD[d.live_state] }}<span class="mark mark--{{ d.live_state }}" aria-hidden="true"></span>{% if d.live_state == 'live' and ev.latest and ev.latest.error %} <span class="muted" title="{{ ev.latest.error }}">last fetch failed</span>{% endif %}
+{%- elif ev.latest and ev.latest.error -%}fetch failed
+{%- elif ev.latest -%}loaded
+{%- elif d.dns_state in (none, 'unknown') -%}not looked up yet
+{%- elif d.dns_state == 'error' -%}lookup failed
+{%- elif d.dns_state != 'resolves' -%}does not resolve
+{%- else -%}not visited yet
+{%- endif -%}
+{%- endmacro %}
+
+{#- What the blocklist does with this domain once it is confirmed, as a half-sentence: for the facts and for the question
+    before the decision (blocklist_then). In the order of the build (blocklist.skip_reason): an exclusion and a
+    government name come before the decision. -#}
+{% macro if_confirmed(d, scope) -%}
+{%- set hosts = (scope.hosts or ()) | list -%}{%- set n = hosts | length -%}{%- set seen = (d.hostnames or []) | length -%}
+{%- if d.blocklist_excluded -%}stays off the blocklist until the exclusion is lifted
+{%- elif d.registered_domain.endswith('.gov.au') -%}stays off the blocklist, as a government domain
+{%- else -%}
+{%- if scope.wildcard -%}lists the whole domain and everything under it
+{%- elif not n -%}lists nothing, it has no hostname of its own
+{%- elif n == 1 and hosts[0] == d.hostnames[0] -%}lists only this hostname
+{%- elif n <= 2 -%}lists only {{ words(hosts) }}
+{%- elif n == seen -%}lists only the {{ n }} hostnames seen
+{%- else -%}lists only {{ n }} of the {{ seen }} hostnames seen{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{#- The same as a sentence. What was found in CZDS zone files is listed only where the settings allow it, which the page
+    does not know, so both are said. -#}
+{% macro blocklist_then(d, scope) -%}
+{%- set then = if_confirmed(d, scope) if scope else "is built again" -%}
+{%- set stays = then.startswith("stays") -%}
+{%- if d.source == "czds" and scope and not stays -%}A domain found via CZDS is held back from the blocklist by default; where that is allowed, the blocklist {{ then }}.
+{%- else -%}{{ "The domain " if stays else "The blocklist " }}{{ then }}.{%- endif -%}
+{%- endmacro %}
+
+{#- The facts beside the picture, always in this order: first the four that weigh, then when it came and what the
+    blocklist does with it. "If confirmed" is for a domain that still waits for a decision (an official one cannot be
+    confirmed). The mark of a tier or a page state stands after its word, so the words keep one left edge. -#}
+{% macro case_facts(d, ev) -%}
+{%- set combined = d.final_score is not none -%}
+{%- set sc = score_now(d) | int -%}
+{%- set score_tip = score_name(d) ~ (' (domain, page and AI)' if combined) ~ ', out of 100' -%}
+<dl class="case-facts case-facts--key">
+  <div><dt>Score</dt><dd title="{{ score_tip }}"><span class="case-score n--{{ score_tone(sc) }}">{{ sc }}</span> <span class="muted">{{ 'combined' if combined else 'name only' }}</span></dd></div>
+  <div><dt>Tier</dt><dd>{{ d.tier }}<span class="mark mark--{{ d.tier }}" aria-hidden="true"></span></dd></div>
+  <div><dt>Page</dt><dd>{{ page_state(ev) }}</dd></div>
+  {%- if d.brand_id %}
+  <div><dt>Brand</dt><dd>{{ d.brand_id }}{% if d.ai_brand and d.ai_brand != d.brand_id %} <span class="muted">by its name, the AI says {{ d.ai_brand }}</span>{% endif %}</dd></div>
+  {%- endif %}
+</dl>
+{%- endmacro %}
+{% macro case_more(d, ev) -%}
+{%- set scope = ev.bl_scope -%}
+<dl class="case-facts case-facts--more">
+  <div><dt>First seen</dt><dd>{{ ui.ago(d.first_seen) }} <span class="muted">via {{ {"ct": "CT", "czds": "CZDS"}.get(d.source, d.source) }}</span></dd></div>
+  <div><dt>Blocklist</dt><dd>
+    {%- if d.blocklisted %}listed{% if d.blocklist_expires_at %} <span class="muted">until {{ d.blocklist_expires_at | utc('%Y-%m-%d') }}</span>{% endif %}
+    {%- elif d.blocklist_excluded %}kept off <span class="muted">by {{ d.blocklist_excluded_by or '?' }}</span>
+    {%- else %}not on it{% endif %}</dd></div>
+  {%- if scope and d.status == 'open' and not d.blocklisted and not ev.official %}
+  {%- set then = if_confirmed(d, scope) %}
+  {%- set then = 'held back by default, as it came via CZDS' if d.source == 'czds' and not then.startswith('stays') else then %}
+  <div><dt>If confirmed</dt><dd>{{ then }}
+    {%- if scope.why and then.startswith('lists') and not scope.wildcard %}<span class="muted">: {{ scope.why }}</span>{% endif %}</dd></div>
+  {%- endif %}
+</dl>
+{%- endmacro %}
+
+{#- The picture of the page in a frame that is exactly as wide as it: on top the page's title and when it was taken,
+    then the final URL in full (text, never a link). The mobile capture is a narrow frame of its own, beside or under it,
+    and names its address only when it ended somewhere else. ev.pages holds ten snapshots at most. -#}
+{% macro case_pics(ev) -%}
+{%- set s = ev.shot -%}{%- set m = ev.shot_mobile -%}
+{%- set n = ev.pages | length -%}
+{%- set count = n if n < 10 else '10+' -%}
+{%- set newest = not ev.pages | selectattr("fetched_at", "gt", s.fetched_at) | list -%}
+<div class="case-pics">
+  <div class="case-pic{{ ' case-pic--phone' if s.user_agent_profile == 'mobile' }}">
+    <div class="case-bar">
+      <p class="case-bar-top">{% if s.title %}<span class="case-title" title="{{ s.title }}"><span class="visually-hidden">Page title: </span>{{ s.title }}</span>{% endif %}<span class="case-when">{{ (s.user_agent_profile or 'desktop') | capitalize }}, {{ ui.ago(s.fetched_at) }}{% if n > 1 and newest %}<span class="case-n">, newest of {{ count }}</span>{% elif n > 1 %}, {{ count }} snapshots{% endif %}</span></p>
+      <p class="case-url"><span class="visually-hidden">Final URL: </span>{{ s.final_url or s.url }}</p>
+    </div>
+    {{ ui.shot(s.id, "Screenshot of " ~ (s.final_url or s.url), profile=s.user_agent_profile) }}
+  </div>
+  {%- if m %}
+  <div class="case-pic case-pic--phone">
+    <div class="case-bar">
+      <p class="case-when">Mobile<br>{{ ui.ago(m.fetched_at) }}</p>
+      {%- if (m.final_url or m.url) != (s.final_url or s.url) %}
+      <p class="case-url"><span class="visually-hidden">Final URL: </span>{{ m.final_url or m.url }}</p>
+      {%- endif %}
+    </div>
+    {{ ui.shot(m.id, "Mobile screenshot of " ~ (m.final_url or m.url), profile="mobile") }}
+  </div>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{#- Points with their sign: a real minus, because a hyphen stands apart from its number in tabular figures. -#}
+{% macro points(n) -%}{{ ('%+d' % n) | replace('-', '−') if n else '0' }}{%- endmacro %}
+
+{#- One side of the score: its sum over the reasons, each with a small bar (60 points fill it, a deduction is grey).
+    Without a title when it is the only side: the heading over it has said the sum. -#}
+{% macro ledger(title, total, reasons, note="") -%}
+<div class="ledger">
+  {%- if title %}
+  <p class="ledger-h"><b>{{ title }}</b>{% if note %} <span class="muted">{{ note }}</span>{% endif %} <b class="ledger-n">{{ total }}</b></p>
+  {%- endif %}
+  {%- if reasons %}
+  <ul>
+    {%- for r in reasons %}{% set p = r.points or 0 %}
+    <li{% if p < 0 %} class="is-less"{% endif %}><span class="ledger-why">{{ r.why }}</span><svg class="ledger-bar" viewBox="0 0 60 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="{{ [p | abs, 60] | min }}" height="4"/></svg><span class="ledger-n">{{ points(p) }}</span></li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{#- How the score adds up: the sum in a line for the heading (score_line), and what the name, the page and the AI gave
+    (score_sums), each side with its own sum, so the result stands only in the heading. The combined score starts from
+    the name's as it was then: that line of it is left out of the page's side, and said when the name was scored again
+    since. "AI" is named only when it gave or took points. -#}
+{% macro score_parts(d) -%}
+{%- set ai = [] -%}
+{%- for r in d.final_reasons or [] %}{% if r.points and (r.why or '').startswith('AI ') %}{% set _ = ai.append(1) %}{% endif %}{% endfor -%}
+{{ 'page and AI' if ai else 'page' }}
+{%- endmacro %}
+{% macro name_then(d) -%}
+{%- set fr = d.final_reasons or [] -%}
+{{ fr[0].points if fr and fr[0].why == 'domain name score' }}
+{%- endmacro %}
+{% macro score_line(d) -%}
+{%- set was = name_then(d) -%}
+{%- if d.final_score is none -%}from the name alone
+{%- elif was and was | int != d.score -%}the name was scored again since: {{ d.score }}
+{%- else -%}name {{ d.score }}, {{ score_parts(d) }} {{ points(d.final_score - d.score) }}{%- endif -%}
+{%- endmacro %}
+{% macro score_sums(d) -%}
+{%- set fr = (d.final_reasons or []) | list -%}
+{%- set was = name_then(d) -%}
+{%- set noted = [] -%}
+{%- for r in fr %}{% if 'page features' in (r.why or '') %}{% set _ = noted.append(1) %}{% endif %}{% endfor -%}
+{%- set note = [] -%}
+{%- if d.final_score_at %}{% set _ = note.append('worked out ' ~ (d.final_score_at | ago)) %}{% endif -%}
+{%- if was and was | int != d.score %}{% set _ = note.append('added to a name score of ' ~ was) %}{% endif -%}
+{%- if d.page_score is not none and not noted %}{% set _ = note.append('page features ' ~ d.page_score) %}{% endif -%}
+<div class="score-sums">
+  {{ ledger('The name' if d.final_score is not none else '', d.score, d.reasons) }}
+  {%- if d.final_score is not none %}
+  {{ ledger('The page and the AI' if score_parts(d) == 'page and AI' else 'The page', points(d.final_score - (was or d.score) | int), fr[1:] if was else fr, note | join(', ')) }}
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{#- The hostnames. Where confirming would list only some of them, those come first and the others say so. -#}
+{% macro case_hosts(d, ev) -%}
+{%- set scope = ev.bl_scope -%}{%- set hs = d.hostnames or [] -%}
+{%- set some = scope and not scope.wildcard and d.status == 'open' and not (d.blocklisted or d.blocklist_excluded or ev.official) -%}
+{%- set hs = (hs | select("in", scope.hosts) | list) + (hs | reject("in", scope.hosts) | list) if some else hs -%}
+<ul class="hosts">
+  {%- for h in hs[:12] %}<li class="dom">{{ h }}{% if some and h not in scope.hosts %} <span class="muted">not listed</span>{% endif %}</li>{% endfor %}
+</ul>
+{%- if hs | length > 12 %}<p class="hosts-more">{{ hs | length - 12 }} more on the domain page.</p>{% endif -%}
+{%- endmacro %}
+
+{#- One line each for what is rarely needed, with its result on the line. A line that has more to show opens, one at a
+    time (name); triage.js keeps the one the reader opened open on the next domain (data-fold). -#}
+{% macro case_folds(ev) -%}
+{%- set d = ev.d -%}{%- set hs = d.hostnames or [] -%}
+{%- set seen = d.sightings ~ (' sighting' if d.sightings == 1 else ' sightings') -%}
+<div class="folds">
+  {%- if ev.shot %}
+  <details class="fold" name="case-detail" data-fold="score">
+    <summary><h3>Why it scored {{ score_now(d) }}</h3> <span class="fold-r">{{ score_line(d) }}</span>{{ ui.icon("chevron-down", "fold-ico") }}</summary>
+    <div class="fold-in">{{ score_sums(d) }}</div>
+  </details>
+  {%- endif %}
+  {%- if hs | length > 1 %}
+  <details class="fold" name="case-detail" data-fold="hosts">
+    <summary><h3>Hostnames seen</h3> <span class="fold-r">{{ hs | length }}, in {{ seen }}</span>{{ ui.icon("chevron-down", "fold-ico") }}</summary>
+    <div class="fold-in">{{ case_hosts(d, ev) }}</div>
+  </details>
+  {%- else %}
+  <div class="fold"><h3>Hostnames seen</h3> <span class="fold-r">{{ 'only this one' if hs else 'none' }}, {{ seen }}</span></div>
+  {%- endif %}
+  {%- if d.ai_triage and d.ai_triage.assessment %}
+  <div class="fold fold--wide"><h3>AI name triage</h3> <span class="fold-r">{{ d.ai_triage.assessment | replace('_', ' ') }}{% if d.ai_triage.likely_target %}, likely target {{ d.ai_triage.likely_target }}{% endif %}{% if d.ai_triage.reason %}: {{ d.ai_triage.reason }}{% endif %}</span></div>
+  {%- endif %}
+</div>
+{%- endmacro %}
 
 {% set DECIDED = {"confirmed": "Confirmed phishing", "false_positive": "Marked false positive", "benign": "Marked benign or parked"} %}
 
+{#- Order for a fast yes or no: the name (its exact spelling, said once), the case in a sentence with the AI's reason,
+    then the picture of the page with the facts beside it, the lines that open for detail, and the decision, which stays at
+    the window's edge in the same place for every domain. Before there is a picture the name is the evidence, so what it
+    scored for stands in the picture's place. In the source the key facts go before the picture: that is their order on a
+    phone. -#}
 {% macro evidence_pane(ev, statuses) -%}
-{%- set d = ev.d -%}
-{%- set kind = VKIND.get(d.ai_verdict, 'unknown') -%}
-<section class="evidence" id="evidence" data-domain-id="{{ d.id }}" data-domain="{{ d.registered_domain }}" data-status="{{ d.status }}" aria-labelledby="ev-title" tabindex="-1">
-  <header class="ev-head">
-    <div class="ev-head-text">
-      <h2 class="ev-title" id="ev-title"><span class="visually-hidden">Evidence for </span><span class="dom">{{ d.registered_domain }}</span></h2>
-      {%- if d.unicode_domain and d.unicode_domain != d.registered_domain %}<p class="ev-idn">Displayed as: <span class="dom">{{ d.unicode_domain }}</span></p>{% endif %}
-      {{ exact_name(d.registered_domain) }}
-      <p class="ev-pills">{{ ui.tier_pill(d.tier) }} {{ ui.status_pill(d.status) }} {{ ui.live_pill(d.live_state) }} {{ ui.verdict_pill(d.ai_verdict, d.ai_confidence) }}</p>
-      <p class="ev-meta">{% if d.brand_id %}Brand <span class="ev-brand">{{ d.brand_id }}</span>. {% endif %}First seen {{ ui.ago(d.first_seen) }} via {{ d.source }}, {{ d.sightings }} {{ 'sighting' if d.sightings == 1 else 'sightings' }}.</p>
+{%- set d = ev.d -%}{%- set hs = d.hostnames or [] -%}
+{%- set outside = hs and hs[0] != d.registered_domain and not hs[0].endswith('.' ~ d.registered_domain) -%}
+<section class="evidence case{{ ' is-decided' if d.status != 'open' }}" id="evidence" data-domain-id="{{ d.id }}" data-domain="{{ d.registered_domain }}" data-status="{{ d.status }}" aria-labelledby="ev-title" tabindex="-1">
+  <header class="case-head">
+    <div class="case-name">
+      <div class="case-copy"><h2 class="ev-title" id="ev-title"><span class="visually-hidden">Evidence for </span><span class="dom dom--exact">{{ host_name(d) }}</span></h2>
+        {{- ui.icon_button("copy", "Copy " ~ d.registered_domain, js_only=True, size="sm", class_="exact-copy", data={"copy": d.registered_domain}) }}</div>
+      {%- if hs | length > 1 %} <span class="case-also">and {{ hs | length - 1 }} more</span>{% endif %}
     </div>
-    <div class="ev-head-side">
-      {{ score_ring(d.final_score if d.final_score is not none else d.score, 'red' if (d.final_score if d.final_score is not none else d.score) >= 80 else 'amber', 'Combined score' if d.final_score is not none else 'Domain-name score') }}
-      {{ ui.link_button("Open domain page", "/domain/" ~ d.id, kind="quiet", small=True, shortcut="o") }}
-    </div>
+    <a class="btn btn--quiet btn--sm case-open" href="/domain/{{ d.id }}" data-shortcut="o" aria-keyshortcuts="o">Domain page<kbd class="btn-kbd" aria-hidden="true">o</kbd></a>
+    {%- if d.unicode_domain and d.unicode_domain != d.registered_domain %}
+    <p class="case-as">Displayed as <span class="dom dom--exact">{{ d.unicode_domain }}</span></p>
+    {%- endif %}
+    {%- if outside %}
+    <p class="case-as">Seen as <span class="dom dom--exact">{{ hs[0] }}</span></p>
+    {%- endif %}
   </header>
+  {{ case_text(ev) }}
+  <div class="case-body{% if ev.shot %} case-body--shot{{ ' case-body--two' if ev.shot_mobile else (' case-body--phone' if ev.shot.user_agent_profile == 'mobile') }}{% endif %}">
+    {{ case_facts(d, ev) }}
+    {%- if ev.shot %}
+    {{ case_pics(ev) }}
+    {%- else %}
+    <div class="case-score-open"><h3>Why it scored {{ score_now(d) }}</h3>{{ score_sums(d) }}</div>
+    {%- endif %}
+    {{ case_more(d, ev) }}
+  </div>
+  {{ case_folds(ev) }}
 
-  <div class="ev-flash" data-ev-flash role="status"></div>
-
-  <form method="post" action="/domain/{{ d.id }}/status" class="decision" data-decision data-domain="{{ d.registered_domain }}">
+  <form method="post" action="/domain/{{ d.id }}/status" class="decision decision--end" data-decision data-domain="{{ d.registered_domain }}" aria-label="Decision">
     {# Enter in the note field uses the first submit button: this disabled one, so Enter never decides. #}
     <button type="submit" disabled hidden aria-hidden="true" tabindex="-1"></button>
-    <div class="field decision-note">
-      <label for="ev-note-{{ d.id }}">Note <span class="muted">(optional, saved with your decision)</span></label>
-      <input class="input" type="text" id="ev-note-{{ d.id }}" name="note" maxlength="2000" autocomplete="off" placeholder="What did you see?" data-note>
+    <div class="ev-flash" data-ev-flash role="status"></div>
+    {%- if d.status != 'open' %}
+    <p class="decision-state">{{ ui.icon('check') }}<span><b>{{ DECIDED.get(d.status, d.status) }}</b>{% if d.status_by %} by {{ d.status_by }}{% endif %}{% if d.status_changed_at %}, {{ ui.ago(d.status_changed_at) }}{% endif %}</span></p>
+    {%- endif %}
+    {%- if ev.official %}
+    <p class="hint decision-official" id="ev-official-{{ d.id }}">{{ ui.icon('alert') }} {{ d.registered_domain }} is an official brand domain or on the allowlist, so it cannot be confirmed as phishing. If a page on it was compromised, tell the brand directly.</p>
+    {%- endif %}
+    <div class="decision-note">
+      <label class="visually-hidden" for="ev-note-{{ d.id }}">Note, saved with the decision</label>
+      <input class="input" type="text" id="ev-note-{{ d.id }}" name="note" maxlength="2000" autocomplete="off" placeholder="Note, saved with the decision" data-note>
+      <kbd class="decision-key" aria-hidden="true">n</kbd>
     </div>
-    <div class="decision-buttons btn-row">
+    <div class="decision-buttons">
       {%- if d.status != 'open' %}
-      <p class="decision-state">{{ DECIDED.get(d.status, d.status) }}{% if d.status_by %} by {{ d.status_by }}{% endif %}{% if d.status_changed_at %}, {{ ui.ago(d.status_changed_at) }}{% endif %}.</p>
-      <button type="submit" class="btn btn--reopen" name="status" value="open" data-decide="open">Reopen</button>
+      <button type="submit" class="btn" name="status" value="open" data-decide="open">Reopen</button>
       {%- endif %}
+      <button type="submit" class="btn" name="status" value="false_positive" data-decide="false_positive"{% if d.status == 'false_positive' %} disabled{% endif %} aria-keyshortcuts="f">False positive<kbd class="btn-kbd" aria-hidden="true">f</kbd></button>
+      <button type="submit" class="btn" name="status" value="benign" data-decide="benign"{% if d.status == 'benign' %} disabled{% endif %} aria-keyshortcuts="b">Benign / parked<kbd class="btn-kbd" aria-hidden="true">b</kbd></button>
       {%- if ev.official %}
-      <button type="submit" class="btn btn--danger btn--confirm" name="status" value="confirmed" disabled aria-describedby="ev-official-{{ d.id }}">Confirm phishing</button>
+      <button type="submit" class="btn btn--primary btn--danger btn--confirm" name="status" value="confirmed" disabled aria-describedby="ev-official-{{ d.id }}">Confirm phishing</button>
       {%- else %}
-      <button type="submit" class="btn btn--danger btn--confirm" name="status" value="confirmed" data-decide="confirmed"{% if d.status == 'confirmed' %} disabled{% endif %}
+      <button type="submit" class="btn btn--primary btn--danger btn--confirm" name="status" value="confirmed" data-decide="confirmed"{% if d.status == 'confirmed' %} disabled{% endif %}
         {{ ui.confirm_attrs("Confirm " ~ d.registered_domain ~ " as phishing?", ok="Confirm phishing", tone="danger",
-           detail="This creates report drafts: within a minute the worker queues the automated Netcraft report and drafts the abuse emails on the Reports page. The blocklist is rebuilt" ~ ((" with the whole domain" if ev.bl_scope.wildcard else " with only the hostnames seen") if ev.bl_scope else "") ~ ".") }}
+           detail="This creates report drafts: within a minute the worker queues the automated Netcraft report and drafts the abuse emails on the Reports page. " ~ blocklist_then(d, ev.bl_scope)) }}
         data-confirm-title="Confirm phishing" aria-keyshortcuts="c">Confirm phishing<kbd class="btn-kbd" aria-hidden="true">c</kbd></button>
       {%- endif %}
-      <button type="submit" class="btn btn--fp" name="status" value="false_positive" data-decide="false_positive"{% if d.status == 'false_positive' %} disabled{% endif %} aria-keyshortcuts="f">Mark false positive<kbd class="btn-kbd" aria-hidden="true">f</kbd></button>
-      <button type="submit" class="btn btn--benign" name="status" value="benign" data-decide="benign"{% if d.status == 'benign' %} disabled{% endif %} aria-keyshortcuts="b">Mark benign / parked<kbd class="btn-kbd" aria-hidden="true">b</kbd></button>
     </div>
-    {%- if ev.official %}
-    <p class="hint decision-official" id="ev-official-{{ d.id }}">{{ ui.icon('alert', 'tone-amber') }} {{ d.registered_domain }} is an official brand domain or on the allowlist, so it cannot be confirmed as phishing. If a page on it was compromised, tell the brand directly.</p>
-    {%- endif %}
   </form>
-
-  <div class="ev-grid">
-    <div class="ev-main">
-      {{ shots_block(ev) }}
-    </div>
-    <div class="ev-side">
-      {% call ui.panel("AI verdict", id="ev-ai-" ~ d.id, level=3, class_="panel--ai") %}{{ ai_block(d, ev.ai) }}{% endcall %}
-      {% call ui.panel("What the page asks for", id="ev-asks-" ~ d.id, level=3) %}{{ asks_list(ev.asks, "Nothing seen yet." if not ev.pages else "Nothing: the snapshots show no password, code or card fields.") }}{% endcall %}
-      {% call ui.panel("Combined score", id="ev-score-" ~ d.id, level=3) %}{{ score_block(d) }}{% endcall %}
-    </div>
-  </div>
-
-  <div class="grid-2 ev-more">
-    {% call ui.panel("Why it was flagged", id="ev-why-" ~ d.id, level=3, sub="domain-name score " ~ d.score) %}
-      {{ why_block(d) }}
-      {% if d.ai_triage and d.ai_triage.assessment %}<p class="ev-triage">{{ ui.icon('ai', 'tone-violet') }} <span class="muted">AI name triage</span> {{ d.ai_triage.assessment }}{% if d.ai_triage.likely_target %}, likely target {{ d.ai_triage.likely_target }}{% endif %}</p>{% endif %}
-    {% endcall %}
-    <div>
-      {% call ui.panel("Blocklist", id="ev-bl-" ~ d.id, level=3) %}{{ blocklist_block(d, ev.bl_scope) }}{% endcall %}
-      {% call ui.panel("Hostnames seen", id="ev-hosts-" ~ d.id, level=3, sub=(d.hostnames | length) ~ " of " ~ d.sightings ~ " sightings") %}{{ hostnames_block(d, 12) }}{% endcall %}
-    </div>
-  </div>
 </section>
 {%- endmacro %}

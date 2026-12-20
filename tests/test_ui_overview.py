@@ -55,13 +55,26 @@ class Cur:
         return self.rows
 
 
+# Terrain hits (15:00 window start, 5-minute columns, 12 to the hour). Spread over four hours of the 24 h window
+# (00, 08, 16 and 23 after the start) and high-tier hits in three of them, so both corner charts have the 3 non-zero
+# points ui.kpi_card needs to draw one (min_points); col 999 is outside the window and ignored.
+TERRAIN_HITS = [{"col": 282, "score": 84, "n": 2, "high": 2, "review": 0},
+                {"col": 280, "score": 66, "n": 1, "high": 0, "review": 1},
+                {"col": 10, "score": 44, "n": 3, "high": 0, "review": 0},
+                {"col": 100, "score": 80, "n": 1, "high": 1, "review": 0},
+                {"col": 200, "score": 78, "n": 1, "high": 1, "review": 0},
+                {"col": 999, "score": 50, "n": 9, "high": 0, "review": 0}]
+
+
 class FakeConn:
     """Answers the overview's queries by a distinctive fragment of each; records every statement."""
 
-    def __init__(self, kpi=None, feed=None):
+    def __init__(self, kpi=None, feed=None, hits=None, list_rows=None):
         self.sql: list[tuple[str, tuple]] = []
         self.kpi = KPI if kpi is None else kpi
         self.feed = FEED if feed is None else feed
+        self.hits = TERRAIN_HITS if hits is None else hits
+        self.list_rows = FEED[:1] if list_rows is None else list_rows     # what /live/list's SELECT returns
 
     async def execute(self, sql, params=()):
         s = " ".join(sql.split())
@@ -69,11 +82,8 @@ class FakeConn:
         m0 = NOW.replace(second=0)
         if s == "SELECT now() AS db_now":
             return Cur([{"db_now": NOW}])
-        if "AS col, score" in s:                                    # terrain hits: 15:00 window start, 5-min columns
-            return Cur([{"col": 282, "score": 84, "n": 2, "high": 2, "review": 0},
-                        {"col": 280, "score": 66, "n": 1, "high": 0, "review": 1},
-                        {"col": 10, "score": 44, "n": 3, "high": 0, "review": 0},
-                        {"col": 999, "score": 50, "n": 9, "high": 0, "review": 0}])
+        if "AS col, score" in s:                                    # terrain hits
+            return Cur(self.hits)
         if "count(DISTINCT minute)" in s:
             return Cur([{"col": 282, "certs": 2000, "minutes": 5}, {"col": 281, "certs": 500, "minutes": 5}])
         if "LIMIT %(limit)s" in s:
@@ -105,7 +115,7 @@ class FakeConn:
         if "hostnames[1] AS hostname, brand_id, tier" in s:
             return Cur([dict(FEED[0], hostname=FEED[0]["hostnames"][0])])
         if s.startswith("SELECT * FROM domains WHERE"):
-            return Cur(FEED[:1])
+            return Cur(self.list_rows)
         return Cur([])
 
 
@@ -146,6 +156,24 @@ def client() -> TestClient:
 
 def body(html: str) -> str:
     return html[html.index("<main"):]
+
+
+TILE = re.compile(r'<a class="kcard ([^"]*)" href="([^"]*)" data-tip="([^"]*)">\s*<span class="kcard-head"><span class="kcard-l">([^<]*)'
+                  r'</span><span class="kcard-desc">([^<]*)</span></span>\s*<span class="kcard-n"><span class="kcard-val"(?: id="([^"]*)")?>'
+                  r'([^<]*)</span></span>(?:\s*<span class="kcard-foot"> <span class="kcard-note">([^<]*)</span></span>)?'
+                  r'(?:<svg class="area [^"]*"[^>]*? aria-label="([^"]*)")?')
+
+
+def tiles(html: str) -> dict[str, dict]:
+    """The number tiles of the overview's one row, by id, in order: label, value, note (the small text beside the number),
+    chart (its accessible summary), classes, href and desc (read out by a screen reader, shown as the tooltip)."""
+    out = {}
+    for classes, href, tip, label, desc, id_, value, note, chart in TILE.findall(html):
+        assert tip == desc, label                                  # one sentence for the pointer and the screen reader
+        out[id_] = {"classes": classes, "href": href.replace("&amp;", "&"), "label": label, "desc": desc, "value": value,
+                    "note": note, "chart": chart}
+    assert len(out) == html.count('class="kcard '), "a tile this helper does not read"
+    return out
 
 
 # ---- pure helpers ---------------------------------------------------------------------------------------
@@ -257,6 +285,12 @@ def test_pipeline_rows_cells_and_markers():
     assert ai["cells"][23] == {"level": 2, "marker": "danger", "title": "14:00 UTC: 2 domains judged by the AI, 1 phishing"}
     assert ai["cells"][3]["level"] == 4 and ai["cells"][3]["marker"] is None and ai["cells"][0]["level"] == 0
     assert rows["taken_down"]["cells"][22]["marker"] == "protected"
+    # one orange ring in the row at most: the bucket with the most AI phishing (the latest of equals). The other dots keep
+    # their size and their count
+    q = pages_live.pipeline(v, t, [{"stage": "ai_verdict", "col": c, "n": 8, "phishing": ph} for c, ph in ((2, 1), (5, 3), (9, 3), (12, 2))])
+    judged = next(r for r in q["rows"] if r["key"] == "ai_verdict")["cells"]
+    assert [i for i, c in enumerate(judged) if c["marker"]] == [9] and judged[5]["level"] == 4
+    assert judged[5]["title"].endswith(", 3 phishing") and judged[12]["title"].endswith(", 2 phishing")
     assert rows["confirmed"]["n"] == 0 and sum(rows["confirmed"]["counts"]) == 0      # out-of-range bucket ignored
     assert p["phishing"] == 1 and p["ticks"] == ["15:00", "21:00", "03:00", "09:00", "now"]
     assert p["label"].startswith("Pipeline by stage, last 24 hours: 3,000 certificates, 5 hits stored, ")
@@ -285,8 +319,8 @@ def test_verdict_tiles_and_svg_fallback():
     assert all(c[4] in "1234" for c in classes)
     m = svg["marks"][0]
     assert m["cx"] == round(m["x"] * 480, 1) and m["cy"] == 310 - (pages_live.score_row(70) + 0.5) * 10
-    assert svg["bands"] == [(310 - 17.5 * 10 - 5, "high 75+"), (310 - 10.5 * 10 - 5, "review 60+")]
-    assert 0 < svg["now_x"] <= 480
+    assert svg["bands"] == [(310 - 17.5 * 10 - 5, "High 75+"), (310 - 10.5 * 10 - 5, "Review 60+")]
+    assert svg["chip_w"] == 58 and 0 < svg["now_x"] <= 480
 
 
 def test_svg_fallback_keeps_marks_apart_and_off_the_band_labels():
@@ -302,8 +336,8 @@ def test_svg_fallback_keeps_marks_apart_and_off_the_band_labels():
     for i, a in enumerate(pts):
         for b in pts[i + 1:]:
             assert abs(a[0] - b[0]) >= 20 or abs(a[1] - b[1]) >= 20
-    for y, _ in svg["bands"]:                                                              # labels stay readable
-        assert not any(cx - 10 < 56 and cy + 10 > y - 15 and cy - 10 < y + 2 for cx, cy in pts)
+    for y, _ in svg["bands"]:                                     # the label chips (centred on the line) stay readable
+        assert not any(cx - 10 < svg["chip_w"] + 6 and cy + 10 > y - 9 and cy - 10 < y + 9 for cx, cy in pts)
     # with no room left at all, a mark is left out rather than drawn on top of another
     ter["marks"] = [{"id": i, "x": 0.5, "score": 70} for i in range(9)]
     assert len(pages_live.terrain_svg(ter)["marks"]) == 5
@@ -319,23 +353,13 @@ def test_recent_minutes_fill_zero_minutes():
     assert out[1]["high"] == 1 and out[0]["c"] == 0
 
 
-def test_brand_bars_and_verdict_mix():
+def test_brand_rows():
     bars = pages_live.brand_bars([{"brand_id": "commbank", "n": 10, "high": 4, "review": 5, "watch": 1},
-                                  {"brand_id": "anz", "n": 5, "high": 0, "review": 0, "watch": 5}],
+                                  {"brand_id": "anz", "n": 5, "high": None, "review": 0, "watch": 5}],
                                  {"commbank": "CommBank"})
-    assert bars[0]["name"] == "CommBank" and bars[1]["name"] == "anz"
-    assert bars[0]["segs"] == [("high", 0, 40.0), ("review", 40.0, 50.0), ("watch", 90.0, 10.0)]
-    assert bars[1]["segs"] == [("watch", 0, 50.0)]
-    assert pages_live.brand_bars([]) == []
-
-    mix = pages_live.verdict_mix([{"verdict": "phishing", "n": 2}, {"verdict": "none", "n": 6},
-                                  {"verdict": "made-up", "n": 2}])
-    parts = {p["key"]: p for p in mix["parts"]}
-    assert [p["key"] for p in mix["parts"]] == ["phishing", "suspicious", "benign", "parked", "error", "none"]
-    assert mix["total"] == 10 and mix["judged"] == 4
-    assert parts["phishing"]["w"] == 20.0 and parts["error"]["n"] == 2 and parts["none"]["x"] == 40.0
-    assert all(p["glyph"] for p in mix["parts"])                 # colour never alone
-    assert pages_live.verdict_mix([])["total"] == 0
+    assert bars == [{"brand_id": "commbank", "name": "CommBank", "n": 10, "high": 4, "review": 5, "watch": 1},
+                    {"brand_id": "anz", "name": "anz", "n": 5, "high": 0, "review": 0, "watch": 5}]
+    assert pages_live.brand_bars([]) == [] and pages_live.brand_bars(None) == []
 
 
 def test_list_filters_use_fixed_fragments_and_parameters():
@@ -372,6 +396,27 @@ def test_list_filters_use_fixed_fragments_and_parameters():
     assert where == "(ai_verdict IS NULL OR ai_verdict = 'error')" and params == []
 
 
+def test_list_switches_keep_the_other_filters():
+    applied = pages_live.list_filters(verdict="phishing", tier="flagged", brand="a&b=<c>", window="6h")[4]
+    assert pages_live.list_href(applied) == "/live/list?tier=flagged&verdict=phishing&brand=a%26b%3D%3Cc%3E&window=6h"
+    ctl = pages_live.list_controls(applied)
+    assert ctl["here"] == pages_live.list_href(applied)
+    assert [label for _, label in ctl["tiers"]] == ["All tiers", "Review and high", "High", "Review"]
+    assert ctl["tiers"][0][0] == "/live/list?verdict=phishing&brand=a%26b%3D%3Cc%3E&window=6h"
+    assert ctl["tiers"][1][0] == ctl["here"]                                   # the current tier is the active one
+    assert [h for h, _ in ctl["windows"]][0] == "/live/list?tier=flagged&verdict=phishing&brand=a%26b%3D%3Cc%3E"
+    assert ctl["more"] == ("/domains?brand=a%26b%3D%3Cc%3E", "All a&b=<c> domains")
+    assert ctl["wider"] == ("/live/list?tier=flagged&verdict=phishing&brand=a%26b%3D%3Cc%3E&window=24h",
+                            "Show the last 24 hours")
+    # a list pinned to one minute or hour keeps its frame: no time switch
+    pinned = pages_live.list_controls(pages_live.list_filters(hour="2026-11-16T13:00Z", tier="high")[4])
+    assert pinned["windows"] is None and pinned["here"] == "/live/list?tier=high&hour=2026-11-16T13%3A00Z"
+    assert pages_live.list_controls({})["more"] == ("/domains", "Search all domains")
+    assert pages_live.list_controls({})["wider"] == ("/", "Back to the overview")
+    assert pinned["wider"] == ("/", "Back to the overview")
+    assert pages_live.list_href({}) == "/live/list"
+
+
 # ---- routes ---------------------------------------------------------------------------------------------
 
 def test_root_route_is_replaced_in_place():
@@ -389,78 +434,121 @@ def test_overview_renders_every_section(conn):
     assert r.headers["content-security-policy"] == app_mod.CSP
     html = r.text
     b = body(html)
-    assert "<title>CyberCheck · Overview</title>" in html and '<h1 id="ov-title">Threat overview</h1>' in b
-    assert "Data from the last 24 hours. Times are UTC." in b
+    assert "<title>CyberCheck · Overview</title>" in html
     assert re.search(r'<link rel="stylesheet" href="/static/overview\.css\?v=[0-9a-f]{10}">', html)
     assert re.search(r'<script src="/static/overview\.js\?v=[0-9a-f]{10}" defer></script>', html)
-    # the top bar's segmented nav marks Overview as the current page
+    # the sidebar marks Overview as the current page
     assert re.search(r'class="nav-link is-active" href="/" aria-current="page"', html)
-    # left column: big numbers (the integration test looks for the 5-minute certificate count), sparklines
-    assert '<span class="stat-val" id="s-certs">3,552</span>' in b
-    assert '<span class="stat-val" id="s-hits">6</span><span class="of"> / 2 high</span>' in b
-    assert 'href="/live/list?window=24h"' in b
-    spark = b[b.index('id="sp-hits"'):b.index("</figure>", b.index('id="sp-hits"'))]
-    assert 'aria-label="Hits per 10 minutes, last 24 hours: 144 points, peak 3, total 6"' in spark
-    assert "spark--peaks" in b[b.index('id="sp-high"') - 80:b.index('id="sp-high"')]
-    assert 'aria-label="High-tier hits per hour, last 24 hours: 24 points, peak 2, total 2"' in b
-    # what waits: links with their counts
-    assert re.search(r'<a class="ov-chip ov-chip--red" href="/review" data-kpi="open_review">.*?'
-                     r'<span class="kpi-val">7</span> <span class="ov-chip-l">wait for review, 2 high</span>', b, re.S)
-    assert '<span class="kpi-val">4</span> <span class="ov-chip-l">reports to send, 1 failed to send</span>' in b
-    # the terrain: canvas (hidden until JS draws it), the JSON source, the SVG fallback with linked marks
-    stage = b[b.index('id="terrain"'):b.index('class="ov-right"')]
+    # top to bottom, which is also the order a phone stacks it in: header, numbers, terrain | brands, pipeline | verdicts
+    # (both rows: the wide chart card left, the narrow list card right), live feed
+    order = ['class="page-head"', 'class="kcards ov-kpis"', 'id="p-terrain"', 'id="p-brands"', 'id="pipeline"',
+             'id="verdicts"', 'id="live-hits"']
+    assert [b.index(x) for x in order] == sorted(b.index(x) for x in order)
+    # the header: the section's icon, the one h1 with no line under it, the certificate rate, the window (server links, they
+    # work without JS) and the one ink button of the page (the integration test looks for the 5-minute count)
+    head = b[b.index('class="page-head"'):b.index('class="kcards ov-kpis"')]
+    assert '<use href="#i-overview"/>' in head and "<h1>Threat overview</h1>" in head and "page-sub" not in head
+    assert '<a class="btn btn--primary" href="/review">Open the review queue</a>' in head
+    assert b.count("<h1") == 1 and b.count("btn--primary") == 1
+    assert '<nav class="tabs segmented" aria-label="Time window">' in head
+    assert 'href="/?window=24h" aria-current="page"' in head and 'href="/?window=6h"' in head and 'href="/?window=7d"' in head
+    assert '<span class="ov-ambient-n" id="s-certs">3,552</span> certificates in the last 5 min' in head
+    # the numbers: one row of five small tiles, each a link to what it counts. The first two state the window in their
+    # label and draw their trend (each series has at least 3 non-zero points); the other three count what stands now
+    k = tiles(b[b.index('class="kcards ov-kpis"'):b.index('id="p-terrain"')])
+    assert list(k) == ["s-hits", "k-high", "k-queue", "k-live", "k-reports"]
+    assert [x["label"] for x in k.values()] == ["Hits, 24 h", "High tier, 24 h", "Waiting for you", "Live phishing pages",
+                                                "Reports to send"]
+    assert [(x["value"], x["note"]) for x in k.values()] == [("8", "1 review"), ("4", "busiest hour: 2"), ("7", "2 high"),
+                                                             ("2", "of 9 judged"), ("4", "1 failed")]
+    assert [x["href"] for x in k.values()] == ["/live/list?window=24h", "/live/list?tier=high&window=24h", "/review",
+                                               "/live/list?show=live-phishing", "/reports"]
+    assert [x["desc"] for x in k.values()] == [
+        "New lookalike domains, last 24 hours", "Name score 75+, last 24 hours",
+        "Open in the review queue now, 13 decided in the last 7 days",
+        "AI says phishing and the page is up now, out of every page the AI has judged", "Abuse reports waiting for you"]
+    assert [x["chart"] for x in k.values()] == ["Hits per hour, last 24 hours: 24 points, peak 3, latest 3",
+                                                "High-tier hits per hour, last 24 hours: 24 points, peak 2, latest 2", "", "", ""]
+    # the orange dot sits on one tile only, the queue, and only because high tier domains wait in it
+    assert [i for i, x in k.items() if "kcard--hl" in x["classes"]] == ["k-queue"]
+    # no rings and no big number cards here: AI spend lives in the sidebar, the rest in the tiles above
+    assert "gauge" not in b and 'class="tile ' not in b and "stat--" not in b
+    # the terrain card: a key, the canvas (hidden until JS draws it), the JSON source, the SVG fallback with linked
+    # marks and band labels in chips, and the floating controls
+    ter = b[b.index('id="p-terrain"'):b.index('id="p-brands"')]
+    assert '<h2 class="panel-title" id="ter-h">Threat terrain</h2>' in ter
+    assert "High</li>" in ter and "Review</li>" in ter and "Watch</li>" in ter and "Notable domain</li>" in ter
+    stage = ter[ter.index('id="terrain"'):]
     assert 'data-src="/api/live/terrain?window=24h"' in stage and "<canvas" in stage and " hidden role=\"img\"" in stage
-    assert 'aria-label="Threat terrain, last 24 hours: 6 hits by first-seen time and domain-name score, 2 high tier' in stage
+    assert 'data-busiest="busiest hour" data-window-label="last 24 hours"' in stage
+    assert 'aria-label="Threat terrain, last 24 hours: 8 hits by first-seen time and domain-name score, 4 high tier' in stage
     assert 'viewBox="0 0 480 310"' in stage and 'fill="url(#tf-grid)"' in stage and "<circle class=\"tf-h" in stage
+    assert re.search(r'<rect class="tf-band-chip" x="3" y="123\.0" width="58" height="14" rx="4" stroke-width="0\.8"/>', stage)
+    assert '<text class="tf-band-l" x="9" y="133.0">High 75+</text>' in stage and ">Review 60+</text>" in stage
+    assert 'id="terrain-bands" aria-hidden="true"' in stage
     assert 'class="tf-mark tf-mark--red" href="/domain/5"' in stage and 'class="tf-mark tf-mark--green" href="/domain/3"' in stage
     assert "&lt;img src=x onerror=alert(1)&gt;.top: taken down" in stage                      # escaped in the fallback
     assert 'href="/?window=7d"' in stage and 'text="' not in stage                           # the window chip cycles
     assert 'data-layer="hits"' in stage and 'data-action="pause"' in stage and 'data-action="tier"' in stage
-    assert 'aria-label="Terrain controls"' in stage
-    # right column: the window control and three gauges, each a link to the list behind it
-    right = b[b.index('class="ov-right"'):b.index('class="ov-bottom"')]
-    assert 'href="/?window=24h" aria-current="page"' in right
-    assert re.search(r'<a class="gauge" href="/live/list\?show=live-phishing">.*?aria-label="Live phishing pages: 2 of 9 \(22%\)"'
-                     r'.*?<span class="gauge-val" id="g-live">2</span><span class="of"> / 9</span>', right, re.S)
-    assert re.search(r'<a class="gauge" href="/review">.*?<span class="gauge-val" id="g-queue">7</span>'
-                     r'<span class="of"> / 20</span>.*?13 decided in 7 days', right, re.S)
-    assert 'data-gauge="ai"' in right and 'href="/ai"' in right
-    # pipeline grid and verdict tiles
+    assert 'aria-label="Terrain controls"' in stage and 'href="/live/list?window=24h"' in stage
+    # hits by brand: a table, one row a brand, busiest first; the name links to its hits in the window. High tier counts
+    # are in ink (is-on) when there are any, without a mark: the column head says what they are
+    brands = b[b.index('id="p-brands"'):b.index('id="pipeline"')]
+    assert '<div class="table-wrap" role="region" aria-label="Hits by brand, last 24 hours" tabindex="0">' in brands
+    assert re.findall(r'<th scope="col"[^>]*>([^<]*)</th>', brands) == ["Brand", "High", "Review", "Hits"]
+    rows = re.findall(r'<tr>\s*<td class="br-brand"><span class="br-ico" aria-hidden="true">([^<]*)</span><a class="br-name" href="([^"]*)">'
+                      r'([^<]*)</a></td>\s*<td class="num br-high( is-on)?">([^<]*)</td>\s*<td class="num br-review">([^<]*)</td>\s*'
+                      r'<td class="num br-n">([^<]*)</td>\s*</tr>', brands)
+    assert rows == [("C", "/live/list?brand=commbank&amp;window=24h", "Commonwealth Bank", " is-on", "4", "5", "10"),
+                    ("&lt;", "/live/list?brand=%3Cb%3Ex%3C/b%3E&amp;window=24h", "&lt;b&gt;x&lt;/b&gt;", "", "0", "0", "5")]
+    # the AI verdicts: the split as one bar (SVG attributes only, its numbers in the label, empty parts left out) ...
+    verd = b[b.index('id="verdicts"'):b.index('id="live-hits"')]
+    assert ('role="img" aria-label="Of 10 review and high tier hits: 2 phishing, 0 suspicious, 0 benign or parked, '
+            '8 not judged"') in verd
+    bar = re.findall(r'<rect class="(vd-\w+)" x="([\d.]+)" y="0" width="([\d.]+)" height="6"/>', verd)
+    assert [(c, float(x)) for c, x, _ in bar] == [("vd-phish", 0.0), ("vd-none", 20.0)]
+    assert 19 < float(bar[0][2]) < 20 and 79 < float(bar[1][2]) < 80 and "style=" not in verd     # a thin gap between parts
+    # ... then its parts as rows, each a link to its list, with the share and the count
+    parts = re.findall(r'<li><a class="vd" href="/live/list\?verdict=(\w+)&amp;tier=flagged&amp;window=24h"><i class="vd-dot vd-dot--(\w+)" '
+                       r'aria-hidden="true"></i><span class="vd-l">([^<]*)</span><span class="vd-pct">([^<]*)</span>'
+                       r'<span class="vd-n" id="([^"]*)">([^<]*)</span></a></li>', verd)
+    assert parts == [("phishing", "phish", "Phishing", "20%", "t-phishing", "2"),
+                     ("suspicious", "susp", "Suspicious", "0%", "t-suspicious", "0"),
+                     ("cleared", "clear", "Benign or parked", "0%", "t-cleared", "0"),
+                     ("unjudged", "none", "Not judged", "80%", "t-unjudged", "8")]
+    assert 'href="/ai">AI usage</a>' in verd
+    # pipeline grid
     pipe = b[b.index('id="pipeline"'):b.index('id="verdicts"')]
-    assert 'role="img" aria-label="Pipeline by stage, last 24 hours: 2,500 certificates, 6 hits stored, 0 pages went live, ' \
+    assert 'role="img" aria-label="Pipeline by stage, last 24 hours: 2,500 certificates, 8 hits stored, 0 pages went live, ' \
            '2 domains judged by the AI, 0 confirmed phishing, 0 reported, 1 taken down."' in pipe
     for label in ("Seen in CT", "Scored", "Page live", "AI judged", "Confirmed", "Reported", "Taken down"):
         assert f'<span class="dg-label" aria-hidden="true">{label}</span>' in pipe, label
     assert 'class="dg-c dg-m dg-m--red" title="14:00 UTC: 2 domains judged by the AI, 1 phishing"' in pipe
     assert 'class="dg-c dg-m dg-m--green" title="13:00 UTC: 1 taken down"' in pipe
     assert 'href="/live/list?hour=2026-11-16T14:00Z&amp;tier=high">2</a>' in pipe            # the table under it
-    assert "login.commbank-secure.top: AI phishing 97%, page live" in pipe                      # the newest notable one
-    tiles = b[b.index('id="verdicts"'):b.index('class="ov-lower"')]
-    for kind, label, href in (("red", "Phishing", "verdict=phishing"), ("amber", "Suspicious", "verdict=suspicious"),
-                              ("green", "Benign or parked", "verdict=cleared"), ("grey", "Not judged", "verdict=unjudged")):
-        assert re.search(r'<a class="tile tile--%s" href="/live/list\?%s&amp;tier=flagged&amp;window=24h">.*?%s'
-                         % (kind, href, label), tiles, re.S), label
-    assert '<span class="tile-val" id="t-phishing">2</span><span class="of"> / 2</span>' in tiles
-    assert '<span class="tile-val" id="t-unjudged">8</span><span class="of"> / 10</span>' in tiles
-    # the same split as one bar: SVG attributes only, the numbers in its label, empty parts left out
-    assert ('role="img" aria-label="Of 10 review and high tier hits: 2 phishing, 0 suspicious, 0 benign or parked, '
-            '8 not judged"') in tiles
-    assert '<rect class="ov-mix-red" x="0.00" y="0" width="19.40" height="6" rx="1"/>' in tiles
-    assert '<rect class="ov-mix-grey" x="20.00" y="0" width="79.40" height="6" rx="1"/>' in tiles
-    assert "ov-mix-amber" not in tiles.split("ov-mix-legend")[0] and "style=" not in tiles
-    assert "20% phishing" in tiles and "80% not judged" in tiles
+    assert 'href="/live/list?window=24h">List these hits</a>' in pipe
+    assert "a dot per hour, UTC" in pipe
     # live feed: newest first, max id for polling, polite live region, escaped hostile text, IDN display form
+    feedp = b[b.index('id="live-hits"'):]
+    assert 'id="feed-pause"' in feedp and 'id="feed-filter"' in feedp and '<div class="fl-cols" aria-hidden="true">' in feedp
+    # the scores column follows the app's one convention (as /live/list and /domains): name score, then combined
+    assert '<span class="fl-cols-score">Score / combined</span>' in feedp
     feed = b[b.index('<ol class="feed"'):b.index("</ol>", b.index('<ol class="feed"'))]
     assert 'data-max-id="5"' in feed and 'data-src="/api/recent"' in feed
     assert [int(x) for x in re.findall(r'<li class="fl [^"]*" data-id="(\d+)"', feed)] == [5, 4, 3, 2]
     assert EVIL not in html and "&lt;img src=x onerror=alert(1)&gt;.top" in feed
     assert "commbаnk-login.top" in feed and 'href="/domain/4"' in feed
     assert "AI phishing" in feed and ">live<" in feed and "false positive" in feed
+    # both scores in sight, the name score muted and the combined one in full ink; no hover title carries them
+    assert ('<span class="fl-score"><span class="visually-hidden">score </span><span class="sc-name">70</span> '
+            '<span class="sc-final"><span class="sc-sep" aria-hidden="true">/ </span><span class="visually-hidden">'
+            'combined </span>95</span></span>') in feed
+    line4 = feed[feed.index('data-id="4"'):feed.index('data-id="3"')]          # no combined score yet: the name's
+    assert '<span class="fl-score"><span class="visually-hidden">score </span><span class="sc-name">70</span></span>' in line4
+    assert 'class="fl-score" title=' not in feed
+    assert '<span class="fl-brand is-none">no brand</span>' in feed and '<span class="fl-brand">commbank</span>' in feed
     state = b[b.index('id="feed-state"') - 80:b.index('id="feed-state"') + 80]
     assert 'role="status"' in state and 'aria-live="polite"' in state
-    # brands: bars as SVG attributes, links carry the window
-    assert 'href="/live/list?brand=commbank&amp;window=24h"' in b and "&lt;b&gt;x&lt;/b&gt;" in b
-    assert '<rect class="bar-high" x="0" y="0" width="40.0" height="4"/>' in b
     # one query each, bounded by the window
     assert next(p for s, p in conn.sql if "GROUP BY brand_id" in s) == (24,)
     hits_sql = next(p for s, p in conn.sql if "AS col, score" in s)
@@ -478,8 +566,13 @@ def test_overview_window_parameter(conn):
     html = client().get("/?window=7d").text
     assert next(p for s, p in conn.sql if "GROUP BY brand_id" in s) == (168,)
     assert next(p for s, p in conn.sql if "AS col, score" in s)["step"] == 1800
-    assert 'href="/?window=7d" aria-current="page"' in html and "Data from the last 7 days." in html
+    assert 'href="/?window=7d" aria-current="page"' in html and "New lookalike domains, last 7 days" in html
     assert 'href="/?window=6h"' in html[html.index('id="tf-window"') - 200:html.index('id="tf-window"')]
+    assert "a dot per 6 h" in html and 'data-busiest="busiest 6 h"' in html and "Hits per 7 hours" in html
+    k = tiles(body(html))                                         # the labels, notes and links all follow the window
+    assert (k["s-hits"]["label"], k["s-hits"]["href"]) == ("Hits, 7 d", "/live/list?window=7d")
+    assert (k["k-high"]["label"], k["k-high"]["note"]) == ("High tier, 7 d", "busiest 6 h: 2")
+    assert k["k-queue"]["label"] == "Waiting for you" and k["k-live"]["href"] == "/live/list?show=live-phishing"
     conn.sql.clear()
     pages_live.reset_cache()
     r = client().get("/?window=%27%3B--")
@@ -507,11 +600,35 @@ def test_overview_on_an_empty_database(monkeypatch):
     assert r.status_code == 200, r.text
     b = body(r.text)
     assert "No suspicious domains yet." in b and 'data-max-id="0"' in b
-    assert '<span class="kpi-val">0</span> <span class="ov-chip-l">wait for review</span>' in b
-    assert '<span class="stat-val" id="s-certs">0</span>' in b
+    # nothing waits: every number is 0, no tile is marked, and a note with nothing to say is left out
+    k = tiles(b)
+    assert {i: (x["value"], x["note"]) for i, x in k.items()} == {
+        "s-hits": ("0", "0 review"), "k-high": ("0", ""), "k-queue": ("0", "none high"), "k-live": ("0", "of 0 judged"),
+        "k-reports": ("0", "")}
+    assert not any("kcard--hl" in x["classes"] for x in k.values())
+    assert k["k-queue"]["desc"] == "Open in the review queue now, 0 decided in the last 7 days"
+    assert '<span class="ov-ambient-n" id="s-certs">0</span>' in b
     assert "Nothing to judge in the last 24 hours." in b and "No hits in the last 24 hours." in b
-    assert "tf-mark" not in b and "ov-latest" not in b
-    assert 'aria-label="Live phishing pages: 0 of 0"' in b                      # an empty ring, no percentage
+    assert 'class="vd-bar"' not in b and 'class="vd"' not in b and 'class="br-brand"' not in b     # no empty chart or table
+    assert 'href="/?window=7d">Show the last 7 days</a>' in b                      # the empty brand list offers a wider window
+    assert "tf-mark" not in b
+    # no hits at all: no trend lines (a flat line says nothing)
+    assert "kcard-chart" not in b
+
+
+def test_sparse_series_draw_no_corner_chart(monkeypatch):
+    """A series with fewer than 3 non-zero points draws no trend line (ui.kpi_card's min_points: a lone spike reads as a
+    glitch). The tiles still state their numbers in words."""
+    use(monkeypatch, FakeConn(hits=[{"col": 282, "score": 84, "n": 2, "high": 2, "review": 0},    # 14:00 bucket
+                                    {"col": 10, "score": 44, "n": 3, "high": 0, "review": 0}]))  # 15:00 the day before
+    b = body(client().get("/").text)
+    k = tiles(b)
+    # Hits: two busy hours of 24 -> no chart; High tier: one busy hour -> no chart
+    assert (k["s-hits"]["value"], k["s-hits"]["note"], k["s-hits"]["chart"]) == ("5", "0 review", "")
+    assert (k["k-high"]["value"], k["k-high"]["note"], k["k-high"]["chart"]) == ("2", "busiest hour: 2", "")
+    assert "kcard-chart" not in b and "Hits per hour" not in b and "High-tier hits per hour" not in b
+    # the terrain and the pipeline still show those hits: only the trend lines step aside
+    assert 'aria-label="Threat terrain, last 24 hours: 5 hits by first-seen time' in b
 
 
 def test_overview_template_works_with_the_app_py_contract():
@@ -521,8 +638,15 @@ def test_overview_template_works_with_the_app_py_contract():
                                  "confirmed", "live", "last_hit")}
     stats["heartbeat"] = NOW
     html = t.render(stats=stats, rows=FEED)
-    assert "3,552" in html and 'data-max-id="5"' in html and "terrain" not in html.split("<main")[-1]
-    assert 'data-kpi="open_review"' in html and "&lt;img src=x" in html and "<h1>Threat overview</h1>" in html
+    main = html.split("<main")[-1]
+    assert "3,552" in html and 'data-max-id="5"' in html and "terrain" not in main and "data-window" not in main
+    assert "<h1>Threat overview</h1>" in html and 'href="/review">Open the review queue</a>' in html and "&lt;img src=x" in html
+    k = tiles(main)
+    assert (k["s-hits"]["value"], k["s-hits"]["note"], k["s-hits"]["href"]) == ("13", "4 high", "/domains")
+    # it does not know how many of the waiting ones are high tier or what was decided: it says nothing about either
+    assert (k["k-queue"]["value"], k["k-queue"]["note"], k["k-queue"]["desc"]) == ("7", "", "Open in the review queue now")
+    assert "kcard--hl" not in main
+    assert (k[""]["label"], k[""]["value"], k[""]["href"]) == ("Confirmed phishing", "3", "/domains?status=confirmed")
     assert "No suspicious domains yet." in t.render(stats=stats, rows=[])
 
 
@@ -536,6 +660,33 @@ def test_overview_template_has_no_inline_script_style_or_handlers():
     assert "innerHTML" not in js and "eval(" not in js and "http" not in js.replace("https://", "")
     css = (STATIC / "overview.css").read_text(encoding="utf-8")
     assert "url(" not in css and "@import" not in css
+    # one palette: overview.css and overview.js use the tokens of app.css, greys and the one orange. Any other hue is a
+    # mistake (a grey here may lean slightly cool, never more than a few steps between its channels)
+    for name, src in (("overview.css", css), ("overview.js", js)):
+        for h in re.findall(r"#([0-9a-fA-F]{6})\b", src):
+            r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+            assert max(r, g, b) - min(r, g, b) <= 16 or h.lower() == "e65200", (name, h)
+    # the list page lives in a Python string: it follows the same rules
+    lst = pages_live.LIST_TEMPLATE
+    assert "style=" not in lst and "<style" not in lst and not re.search(r"<script(?![^>]*\bsrc=)", lst)
+    assert not re.search(r"\son[a-z]+\s*=", lst) and "|safe" not in lst.replace(" ", "") and "Markup" not in lst
+
+
+def test_the_numbers_js_updates_are_on_the_page(conn):
+    """overview.js finds the tiles by id and writes their value and note: a renamed id or class would leave the page
+    showing the numbers of the moment it was loaded, with no error anywhere."""
+    js = (STATIC / "overview.js").read_text(encoding="utf-8")
+    ids = re.findall(r"\btile\('([\w-]+)'", js)
+    b = body(client().get("/").text)
+    assert set(ids) == set(tiles(b)) and len(ids) == 5
+    assert "getElementById('s-certs')" in js or "'#s-certs'" in js or "'s-certs'" in js
+    for hook in ("kcard", "kcard-n", "kcard-note"):                    # what tile() looks for inside and around a number
+        assert f"'.{hook}'" in js and re.search(rf'class="{hook}[ "]', b), hook
+    # the same words after a poll as at load: the note, the busiest bucket and the mark for waiting high tier domains
+    for words in ("' review'", "' high'", "'none high'", "' judged'", "' failed'", "getAttribute('data-busiest')", "'kcard--hl'"):
+        assert words in js, words
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert ".kcard--hl .kcard-l::before" in css and "is-updated" in css + (STATIC / "overview.css").read_text(encoding="utf-8")
 
 
 def test_overview_static_files_are_served(conn):
@@ -553,6 +704,29 @@ def test_live_list_route(conn):
     assert "an AI phishing verdict and the page was live at the last check." in r.text
     assert 'href="/">Back to the overview</a>' in r.text and "<tbody id=\"rows\" data-rows>" in r.text
     assert "style=" not in body(r.text) and "AI phishing" in r.text
+    b = body(r.text)
+    assert '<use href="#i-overview"/>' in b and re.search(r'<link rel="stylesheet" href="/static/overview\.css', r.text)
+    # switches that keep every other filter; the current one is marked; the way out keeps the brand
+    assert ('href="/live/list?show=live-phishing&amp;brand=commbank&amp;window=24h" aria-current="page">All tiers</a>'
+            in b)
+    assert 'href="/live/list?show=live-phishing&amp;tier=high&amp;brand=commbank&amp;window=24h">High</a>' in b
+    assert 'href="/live/list?show=live-phishing&amp;brand=commbank&amp;window=7d">7 d</a>' in b
+    assert 'href="/live/list?show=live-phishing&amp;brand=commbank">All time</a>' in b
+    assert '<a class="btn" href="/domains?brand=commbank">All commbank domains</a>' in b
+    # under 900 px each row is a compact card (overview.css places the cells by class): the domain with its scores, then
+    # tier, brand and time, then what is known
+    assert 'class="data ll-table"' in b and '<td class="card-title"><a class="dom" href="/domain/5">' in b
+    assert '<td class="nowrap ll-seen">' in b and '<td class="ll-tier">' in b
+    assert '<td class="ll-checks"><span class="ll-pills">' in b
+    assert '<td class="ll-brand">commbank</td>' in b                     # brand cells are muted
+    # the score column says what its second number is (the combined score), so "70 / 95" is not read as a fraction;
+    # the name score muted, the combined one in full ink, as on the overview's feed (no hover title carries them)
+    assert ('<td class="num ll-score"><span class="sc-name">70</span> <span class="sc-final">'
+            '<span class="sc-sep" aria-hidden="true">/ </span><span class="visually-hidden">combined </span>95</span></td>'
+            ) in b and ">Score / combined</th>" in b
+    assert "title=\"Combined score" not in b
+    # an open domain shows no decision pill (like the overview's feed): only what has happened
+    assert "pill--outline" not in b[b.index('<tbody id="rows"'):]
     sql, params = next((s, p) for s, p in conn.sql if s.startswith("SELECT * FROM domains WHERE"))
     assert "ai_verdict = 'phishing' AND live_state = 'live'" in sql and sql.endswith("LIMIT 300")
     assert "ORDER BY last_live_at DESC NULLS LAST, id DESC" in sql and params == ("commbank", 24)
@@ -561,6 +735,22 @@ def test_live_list_route(conn):
     assert r.status_code == 200
     sql, params = next((s, p) for s, p in conn.sql if s.startswith("SELECT * FROM domains WHERE"))
     assert sql.startswith("SELECT * FROM domains WHERE true ORDER BY first_seen DESC") and params == ()
+
+
+def test_live_list_cards_say_what_each_score_is(monkeypatch):
+    """A card has no column head, so it names its numbers: "score 70" before there is a combined score, "95 name 70" after.
+    Never a bare "70 / 95", which reads as 70 out of 95."""
+    use(monkeypatch, FakeConn(list_rows=[FEED[0], FEED[3]]))
+    b = body(client().get("/live/list").text)
+    assert ">Score / combined</th>" in b                                    # the column head names both
+    assert ('<td class="num ll-score"><span class="sc-name">70</span> <span class="sc-final">'
+            '<span class="sc-sep" aria-hidden="true">/ </span><span class="visually-hidden">combined </span>95</span></td>'
+            ) in b
+    assert '<td class="num ll-score"><span class="sc-name">70</span></td>' in b
+    css = (STATIC / "overview.css").read_text(encoding="utf-8")
+    cards = css[css.index("@media (max-width: 899.98px) {", css.index("Under 900 px each hit is a card")):]
+    assert '.ll-score .sc-name::before { content: "score "; }' in cards
+    assert '.ll-score:has(.sc-final) .sc-name::before { content: "name "; }' in cards and ".ll-score .sc-sep { display: none; }" in cards
 
 
 def test_api_summary(conn):
@@ -599,7 +789,7 @@ def test_api_terrain(conn):
     assert (j["window"], j["cols"], j["rows"], j["step"], j["now_col"]) == ("24h", 288, 31, 300, 282)
     assert j["start"] == "2026-11-15T15:00:00+00:00" and j["end"] == "2026-11-16T15:00:00+00:00"
     assert len(j["levels"]) == 31 and all(len(x) == 288 and set(x) <= set(pages_live.LEVELS) for x in j["levels"])
-    assert [282, 22, 2] in j["cells"] and j["cpm"][282] == 400 and j["total"]["hits"] == 6
+    assert [282, 22, 2] in j["cells"] and j["cpm"][282] == 400 and j["total"]["hits"] == 8
     assert j["buckets"][23]["start"] == "2026-11-16T14:00:00+00:00"
     marks = {m["id"]: m for m in j["marks"]}
     assert marks[5]["kind"] == "danger" and marks[3]["kind"] == "protected" and marks[3]["host"] == EVIL

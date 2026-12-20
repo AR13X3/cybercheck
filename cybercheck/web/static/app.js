@@ -184,7 +184,8 @@
 
   function dialogShell(cls, title) {
     var dlg = CC.el('dialog', { class: 'cc-dialog ' + (cls || '') });
-    var h = CC.el('h2', { text: title || '' });
+    var h = CC.el('h2', { id: 'cc-dlg-h', text: title || '' });
+    dlg.setAttribute('aria-labelledby', 'cc-dlg-h');        // one dialog at a time, removed when it closes
     var close = CC.el('button', { type: 'button', class: 'btn btn--quiet btn--sm dialog-x', 'aria-label': 'Close', text: 'Close',
       on: { click: function () { dlg.close('cancel'); } } });
     var head = CC.el('div', { class: 'dialog-head' }, h, close);
@@ -235,7 +236,7 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     CC.confirm({
-      title: src.getAttribute('data-confirm-title'),
+      title: src.getAttribute('data-confirm-title') || src.getAttribute('data-confirm-ok') || (sub ? sub.textContent.trim() : ''),
       message: src.getAttribute('data-confirm'),
       detail: src.getAttribute('data-confirm-detail'),
       ok: src.getAttribute('data-confirm-ok') || (sub ? sub.textContent.trim() : 'Confirm'),
@@ -265,8 +266,11 @@
   CC.busy = function (btn, on) {
     if (!btn) { return; }
     btn.classList.toggle('is-loading', !!on);
-    if (on) { btn.setAttribute('aria-disabled', 'true'); btn.disabled = true; }
-    else { btn.removeAttribute('aria-disabled'); btn.disabled = false; }
+    if (on) { btn._ccFocus = doc.activeElement === btn; btn.setAttribute('aria-disabled', 'true'); btn.disabled = true; }
+    else {
+      btn.removeAttribute('aria-disabled'); btn.disabled = false;
+      if (btn._ccFocus && doc.activeElement === doc.body) { btn.focus(); }      // disabling it dropped the focus
+    }
   };
   window.addEventListener('pageshow', function () {
     CC.$$('form[aria-busy="true"]').forEach(function (f) { f._ccBusy = false; f.removeAttribute('aria-busy'); });
@@ -352,11 +356,7 @@
     if (key === 'Shift') { return; }
     if (key === 'Escape') {
       CC.tooltip.hide();
-      var more = CC.$('details[data-nav-more][open]');
       var sheet = doc.getElementById('cc-nav');
-      if (more && !(sheet && sheet.classList.contains('is-open'))) {
-        e.preventDefault(); more.open = false; CC.$('summary', more).focus(); return;
-      }
       if (sheet && sheet.classList.contains('is-open')) { e.preventDefault(); openMenu(false); }
       return;
     }
@@ -407,7 +407,9 @@
   function focusSearch() {
     var s = CC.$('main [data-search]') || CC.$('main input[type=search]') || CC.$('[data-global-search]');
     if (!s) { return; }
-    if (!visible(s)) { openMenu(true); }
+    // a field inside the closed phone drawer is laid out but hidden (visibility), so open the drawer first
+    var sheet = s.closest && s.closest('#cc-nav');
+    if (!visible(s) || (sheet && getComputedStyle(sheet).visibility === 'hidden')) { openMenu(true); }
     s.focus();
     if (s.select) { s.select(); }
   }
@@ -441,22 +443,34 @@
 
   // ---- mobile menu ------------------------------------------------------------------------------------
 
-  // The phone sheet (#cc-nav). Without JS the menu button is a #cc-nav link and :target opens the sheet.
+  // The phone drawer: the sidebar (#cc-nav) slides in over the page. Without JS the Menu button is a #cc-nav
+  // link and :target opens it (a "Close menu" link and the scrim, both links to #main, close it).
+  function drawerMode() {
+    var b = CC.$('[data-menu-toggle]');
+    return !!b && getComputedStyle(b).display !== 'none';
+  }
   function openMenu(force) {
     var sheet = doc.getElementById('cc-nav');
     var btn = CC.$('[data-menu-toggle]');
     if (!sheet || !btn) { return; }
-    var open = force === undefined ? !sheet.classList.contains('is-open') : force;
+    var was = sheet.classList.contains('is-open');
+    var open = force === undefined ? !was : force;
     sheet.classList.toggle('is-open', open);
+    doc.body.classList.toggle('drawer-open', open);
+    var main = doc.getElementById('main');
+    if (main) { main.inert = open; }                     // the page behind takes no focus
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     var txt = CC.$('.menu-btn-text', btn);
-    if (txt) { txt.textContent = open ? 'Close menu' : 'Menu'; } else { btn.textContent = open ? 'Close menu' : 'Menu'; }
+    if (txt) { txt.textContent = open ? 'Close' : 'Menu'; } else { btn.textContent = open ? 'Close' : 'Menu'; }
+    btn.setAttribute('aria-label', open ? 'Close menu' : 'Menu');
     var use = CC.$('use', btn);
     if (use) { use.setAttribute('href', open ? '#i-close' : '#i-menu'); }
-    if (open) {
-      // in the sheet, show the "More" sections when the current page is one of them
-      var more = CC.$('details[data-nav-more]', sheet);
-      if (more && CC.$('.nav-menu-link.is-active', more)) { more.open = true; }
+    if (open && !was) {
+      // start keyboard users at the current page's link (unless something in the drawer already has focus)
+      var here = CC.$('.nav-link[aria-current="page"]', sheet) || CC.$('.nav-link', sheet);
+      setTimeout(function () { if (here && !sheet.contains(doc.activeElement)) { here.focus({ preventScroll: true }); } }, 30);
+    } else if (!open && was && sheet.contains(doc.activeElement)) {
+      btn.focus();
     }
   }
   CC.menu = { open: function () { openMenu(true); }, close: function () { openMenu(false); }, toggle: function () { openMenu(); } };
@@ -552,16 +566,60 @@
       var n = data.open_review;
       if (n && !badge) {
         badge = CC.el('span', { class: 'nav-badge', 'data-status-badge': 'queue' });
-        link.appendChild(badge);
+        link.insertBefore(badge, CC.$('.nav-chord', link));      // before the key hint: CSS hides the hint after a badge
       }
       if (badge) {
         badge.hidden = !n;
-        badge.textContent = n ? String(n) : '';
+        badge.textContent = n ? CC.compact(n) : '';
         badge.title = n ? n + ' waiting for review' : '';
         badge.classList.toggle('nav-badge--high', !!data.open_high);
       }
     });
+    // the AI budget meter under the ai segment
+    var fill = CC.$('#cc-status .seg-meter-fill');
+    if (fill && data.ai_pct != null) { fill.setAttribute('width', String(Math.max(0, Math.min(100, Number(data.ai_pct) || 0)))); }
+    // one summary for the sidebar's health head, the rail and the phone bar: the worst tone wins (mirrors
+    // common.status_summary)
+    var rank = { red: 3, amber: 2, muted: 1 }, bad = [], red = false, worst = 'teal', known = false;
+    data.segments.forEach(function (s) {
+      // work waiting is not a fault (the nav badge shows it), nor is a service switched off on purpose (its line says so)
+      if (s.key === 'queue' || (s.tone === 'muted' && /^off/.test(s.value))) { return; }
+      if (s.tone === 'red' || s.tone === 'amber') {
+        var name = CC.$('#cc-status [data-status-key="' + s.key + '"] .seg-label');            // the sidebar's own word for it
+        bad.push((name ? name.textContent : s.label) + ': ' + s.value); red = red || s.tone === 'red';
+      }
+      if (s.tone !== 'muted') { known = true; }
+      if ((rank[s.tone] || 0) > (rank[worst] || 0)) { worst = s.tone; }
+    });
+    var sum = (!known && !data.ok) ? { tone: 'muted', text: 'Status unknown' }
+      : bad.length ? { tone: red ? 'red' : 'amber', text: bad.length + (bad.length === 1 ? ' needs' : ' need') + ' attention', detail: bad.join(', ') }
+        : worst === 'muted' ? { tone: 'muted', text: 'Some states unknown' } : { tone: 'teal', text: 'All systems normal' };
+    // what needs attention, in words: the collapsed sidebar and the phone bar only have room for the mark
+    function tell(el) {
+      el.setAttribute('data-tip', sum.text);
+      if (sum.detail) { el.setAttribute('data-tip-sub', sum.detail); el.tabIndex = 0; } else { el.removeAttribute('data-tip-sub'); el.removeAttribute('tabindex'); }
+    }
+    CC.$$('[data-health-summary]').forEach(function (el) {
+      el.className = 'health-sum health-sum--' + sum.tone; el.textContent = sum.text;
+      tell(el);
+    });
+    CC.$$('[data-health-pip]').forEach(function (el) {
+      el.className = 'health-pip health-pip--' + sum.tone;
+      el.setAttribute('aria-label', 'Health: ' + sum.text + (sum.detail ? ' (' + sum.detail + ')' : ''));
+      tell(el);
+    });
     CC.emit('status', data);
+  }
+
+  // The dashboard does not answer: old numbers must not go on saying that all is well. The next answer puts it right.
+  function lostStatus() {
+    CC.$$('[data-health-summary], [data-health-pip]').forEach(function (el) {
+      var pip = el.hasAttribute('data-health-pip');
+      el.className = (pip ? 'health-pip health-pip--' : 'health-sum health-sum--') + 'muted';
+      if (pip) { el.setAttribute('aria-label', 'Health: No connection'); } else { el.textContent = 'No connection'; }
+      el.setAttribute('data-tip', 'No connection');
+      el.removeAttribute('data-tip-sub');
+    });
   }
 
   // ---- icons ------------------------------------------------------------------------------------------
@@ -584,7 +642,7 @@
     ai: ['ai', 'violet'], live: ['live', 'teal'], done: ['done', 'teal'], report: ['report', 'violet'] };
 
   /* CC.badge('danger', 'login-commbank.top, AI phishing', {href: '/domain/5', tip: [...lines], size: 'sm'})
-     -> the same markup as ui.badge(): a round glass badge (a link when href is a local path). */
+     -> the same markup as ui.badge(): a round badge (a link when href is a local path). */
   CC.badge = function (kind, label, o) {
     o = o || {};
     var k = CC.KIND[kind] || CC.KIND.unknown;
@@ -716,7 +774,7 @@
     return function () { window.removeEventListener('resize', fire); cancelAnimationFrame(raf); };
   };
 
-  // CC.reducedMotion() -> true when the viewer asked for less motion (no glow animation then).
+  // CC.reducedMotion() -> true when the viewer asked for less motion (no looping animation then).
   var rmq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   CC.reducedMotion = function () { return !!(rmq && rmq.matches); };
   CC.onMotionChange = function (fn) {
@@ -743,7 +801,7 @@
     };
   };
 
-  // CC.token('--teal') -> '#2fd3a7': a design token from app.css, for canvas colours.
+  // CC.token('--accent') -> '#e65200': a design token from app.css, for canvas colours.
   CC.token = function (name) {
     return getComputedStyle(doc.documentElement).getPropertyValue(name).trim();
   };
@@ -807,23 +865,31 @@
       toggle.setAttribute('aria-expanded', 'false');
       toggle.addEventListener('click', function (e) { e.preventDefault(); openMenu(); });
       toggle.addEventListener('keydown', function (e) { if (e.key === ' ') { e.preventDefault(); openMenu(); } });
-      if (location.hash === '#cc-nav') { openMenu(true); }
+      if (location.hash === '#cc-nav' && drawerMode()) { openMenu(true); }
+      // wider than the drawer needs (a phone turned sideways): close it, or the page would stay inert
+      window.matchMedia('(min-width: 900px)').addEventListener('change', function (e) { if (e.matches) { openMenu(false); } });
     }
-    // a click outside closes the "More" dropdown and the phone sheet
+    CC.$$('.drawer-scrim, .sheet-close').forEach(function (a) {
+      a.addEventListener('click', function (e) { if (drawerMode()) { e.preventDefault(); openMenu(false); } });
+    });
+    // the sidebar rail (wide screens): kept in a cookie so the server renders it and nothing jumps on load
+    CC.$$('[data-rail-toggle]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var on = !doc.documentElement.classList.contains('rail');
+        doc.documentElement.classList.toggle('rail', on);
+        var label = on ? 'Expand the sidebar' : 'Collapse the sidebar';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('data-tip', label);             // the name stays "Collapse the sidebar": aria-pressed says whether it is
+        CC.tooltip.hide();
+        doc.cookie = 'cc_rail=' + (on ? '1' : '0') + '; path=/; max-age=31536000; SameSite=Strict';
+        window.dispatchEvent(new Event('resize'));     // canvases re-measure their stage
+      });
+    });
+    // a click outside closes the phone sheet
     doc.addEventListener('click', function (e) {
       var t = e.target;
-      CC.$$('details[data-nav-more][open]').forEach(function (d) {
-        var sheet = doc.getElementById('cc-nav');
-        if (!d.contains(t) && !(sheet && sheet.classList.contains('is-open'))) { d.open = false; }
-      });
       var sheet = doc.getElementById('cc-nav');
       if (sheet && sheet.classList.contains('is-open') && !sheet.contains(t) && !(toggle && toggle.contains(t))) { openMenu(false); }
-    });
-    CC.$$('details[data-nav-more]').forEach(function (d) {
-      d.addEventListener('focusout', function (e) {
-        var sheet = doc.getElementById('cc-nav');
-        if (e.relatedTarget && !d.contains(e.relatedTarget) && !(sheet && sheet.classList.contains('is-open'))) { d.open = false; }
-      });
     });
     initTips();
 
@@ -831,7 +897,7 @@
 
     var bar = doc.getElementById('cc-status');
     if (bar && bar.getAttribute('data-status-url')) {
-      CC.statusPoll = CC.poll(bar.getAttribute('data-status-url'), 15000, applyStatus);
+      CC.statusPoll = CC.poll(bar.getAttribute('data-status-url'), 15000, applyStatus, { onError: function (e, fails) { if (fails > 1) { lostStatus(); } } });
     }
   });
 })();

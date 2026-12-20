@@ -74,6 +74,42 @@ def annotate_listed(rows, now: datetime | None = None) -> list[dict]:
     return out
 
 
+SERIES_DAYS = 14
+
+
+def listed_per_day(rows, days: int = SERIES_DAYS, now: datetime | None = None, limit: int | None = None) -> list[int] | None:
+    """Domains still listed, by the UTC day they were listed, oldest day first (the "Listed" card's chart).
+    None when the rows (the newest `limit` listed) may not reach back far enough to count every day."""
+    now = now or datetime.now(timezone.utc)
+    start = (now - timedelta(days=days - 1)).date()
+    stamps = [r.get("blocklist_listed_at") for r in rows]
+    if limit and len(rows) >= limit:
+        oldest = min((s for s in stamps if s), default=None)
+        if oldest is None or oldest.date() >= start:
+            return None
+    out = [0] * days
+    for s in stamps:
+        if s is None:
+            continue
+        i = (s.astimezone(timezone.utc).date() - start).days
+        if 0 <= i < days:
+            out[i] += 1
+    return out
+
+
+def listed_running_total(per_day: list[int] | None, listed_now: int) -> list[int] | None:
+    """The "Listed" card's curve: how many of today's listed domains were already listed at the end of each day,
+    so the line ends on the card's number. per_day: listed_per_day(). Days before the window count as the base."""
+    if per_day is None:
+        return None
+    total = max(int(listed_now or 0), sum(per_day))
+    run, out = total - sum(per_day), []
+    for n in per_day:
+        run += n
+        out.append(run)
+    return out
+
+
 def _msg_for(result: dict) -> str:
     return "busy" if result.get("busy") else "failed" if result.get("error") else "built"
 
@@ -97,6 +133,7 @@ def register(app, templates, nav):
                           "size": path.stat().st_size if path.is_file() else None})
         st = (state or {}).get("value") or {}
         cfg = blocklist.BuildConfig.from_env()
+        series = listed_per_day(rows, limit=LISTED_LIMIT)
         return templates.TemplateResponse(request, "blocklist_index.html", {
             "counts": counts or {}, "rows": rows, "excluded": excluded, "events": events, "files": files,
             "built_at": blocklist.parse_ts(st.get("built_at")), "updated_at": blocklist.parse_ts(st.get("updated_at")),
@@ -104,7 +141,9 @@ def register(app, templates, nav):
             "hostname_only": blocklist.hostname_only_entries(directory), "held_czds": st.get("held_czds") or 0,
             "cfg": cfg, "limit": LISTED_LIMIT, "message": MESSAGES.get(msg),
             "message_tone": MESSAGE_TONES.get(msg, "info"), "event_label": event_label,
-            "built": any(f["size"] is not None for f in files), "expiring_days": EXPIRING_DAYS})
+            "built": any(f["size"] is not None for f in files), "expiring_days": EXPIRING_DAYS,
+            "listed_series": listed_running_total(series, (counts or {}).get("listed") or 0),
+            "added_7d": sum(series[-7:]) if series else 0})
 
     @app.get("/blocklist/files/{name}")
     async def blocklist_file(name: str):

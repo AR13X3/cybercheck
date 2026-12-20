@@ -6,42 +6,149 @@
 {% block head %}<link rel="stylesheet" href="{{ asset('ops.css') }}">{% endblock %}
 {% block scripts %}<script src="{{ asset('ops.js') }}" defer></script>{% endblock %}
 
-{% set AGG_HEAD = [("Flagged", "num"), ("Taken down", "num"), ("Still up", "num"), ("Median from first seen", "num"), ("p90", "num"), ("Median from report", "num"), ("p90", "num"), ("Reported", "num")] %}
-{% macro agg_cells(r) -%}
-  <td class="num">{{ r.total }}</td>
-  <td class="num">{{ r.down }}</td>
-  <td class="num">{{ r.up }}{% if r.live_now %} <span class="tone-red" title="with a live page"><span aria-hidden="true">●</span> {{ r.live_now }} live</span>{% endif %}</td>
-  <td class="num">{{ r.med_first_s }}</td>
-  <td class="num muted">{{ r.p90_first_s }}</td>
-  <td class="num">{{ r.med_rep_s }}</td>
-  <td class="num muted">{{ r.p90_rep_s }}</td>
-  <td class="num muted">{{ r.n_rep }}</td>
+{#- The page measures how fast phishing goes away, per registrar and hosting network. The league (one row per
+    registrar or network, fastest median first) is its main part: two thin lines a row on a log time axis, a dot at
+    the median and a paler line on to p90 (orange dot: from first seen, ink dot: from the report), with every number
+    also in text. Almost every domain in "Still up" has a live page, so there the orange marks the old ones. -#}
+
+{#- Who holds a domain: the registrar, then the hosting network as a muted detail. -#}
+{% macro holder(r) -%}
+{%- if r.registrar %}{{ r.registrar }}{% else %}<span class="muted">registrar unknown</span>{% endif %} <span class="ops-d">{% if r.asn %}AS{{ r.asn }} {{ r.as_name or '' }}{% else %}network unknown{% endif %}</span>
 {%- endmacro %}
-{% macro hbar(w, n) -%}
-<span class="hbar-cell"><svg class="hbar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="hbar-track" x="0" y="0" width="100" height="8"/><rect class="hbar-fill" x="0" y="0" width="{{ w }}" height="8"/></svg><span class="hbar-n">{{ n }}</span></span>
+
+{#- A long league in one line: fastest, slowest, most still up (pages_takedown.verdicts). A short one says it itself. -#}
+{% macro verdict_strip(items, label) -%}
+{%- if items %}
+<ul class="ttd-verdicts" aria-label="{{ label }}">
+  {%- for v in items %}
+  <li>{{ ops.mark(v.glyph, 'red' if v.tone == 'flame' else 'amber') }}<span class="muted">{{ v.label }}</span> <span class="ttd-verdict-name">{{ v.name }}</span> <span class="muted">{{ v.value }}{{ "," if v.key == "most-up" }} {{ v.sub }}</span></li>
+  {%- endfor %}
+</ul>
+{%- endif %}
 {%- endmacro %}
-{% macro hosting(r) -%}{% if r.asn %}AS{{ r.asn }} {{ r.as_name or '' }}{% else %}<span class="muted">-</span>{% endif %}{%- endmacro %}
+
+{#- The time axis labels (header of the line column, and above the cards on phones). -#}
+{% macro axis(class_="") -%}
+<span class="ttd-axis{{ ' ' ~ class_ if class_ }}" aria-hidden="true">{% for t in axis_ticks %}<span class="ttd-tick" data-t="{{ t.key }}">{{ t.label }}</span>{% endfor %}</span>
+{%- endmacro %}
+
+{#- One line of a row: from 0 to the median, a paler tail to p90, a dot on the median. The dot is a zero-length round
+    stroke, so it stays round while the drawing stretches to the column. -#}
+{% macro range_line(y, med, p90, class_="") -%}
+{%- if med is not none %}
+  {%- if p90 is not none and p90 > med %}<path class="ttd-tail" d="M{{ med }} {{ y }}H{{ p90 }}" vector-effect="non-scaling-stroke"/>{% endif -%}
+  <path class="ttd-line{{ class_ }}" d="M0 {{ y }}H{{ med }}" vector-effect="non-scaling-stroke"/><path class="ttd-dot{{ class_ }}" d="M{{ med }} {{ y }}h.01" vector-effect="non-scaling-stroke"/>
+{%- endif %}
+{%- endmacro %}
+{#- Decorative: the row states the same numbers in text. -#}
+{% macro range_lines(r) -%}
+<svg class="ttd-bars" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  {%- for t in axis_ticks %}<line class="ttd-grid" x1="{{ t.x }}" y1="0" x2="{{ t.x }}" y2="18" vector-effect="non-scaling-stroke"/>{% endfor %}
+  {{- range_line(5, r.med_first_x, r.p90_first_x) }}{{ range_line(13, r.med_rep_x, r.p90_rep_x, " is-rep") }}
+</svg>
+{%- endmacro %}
+
+{#- One league table. kind: "registrar" | "as". -#}
+{% macro league_table(rows, kind, label) -%}
+{%- set head = "Registrar" if kind == "registrar" else "Hosting network" -%}
+{% if rows %}{{ axis("ttd-axis--top") }}{% endif %}
+<div class="table-wrap" role="region" aria-label="{{ label }}" tabindex="0">
+<table class="data ttd-league table--cards ops-t ops-short">
+  <thead><tr>
+    <th scope="col">{{ head }}</th>
+    <th scope="col" class="ttd-col">Median, then p90{{ axis() }}</th>
+    <th scope="col" class="num"><span class="ttd-sw" aria-hidden="true"></span>From first seen</th>
+    <th scope="col" class="num"><span class="ttd-sw ttd-sw--rep" aria-hidden="true"></span>From report</th>
+    <th scope="col" class="num">Taken down</th>
+    <th scope="col" class="num">Still up</th>
+  </tr></thead>
+  <tbody id="{{ kind }}-rows">
+  {%- for r in rows %}
+  <tr>
+    <td class="card-title">
+      {%- if kind == "registrar" -%}
+      {% if r.name %}<span class="ttd-name">{{ r.name }}</span>{% else %}<span class="muted">unknown (no RDAP data)</span>{% endif %}
+      {%- if r.iana_id %} <span class="ops-d">IANA {{ r.iana_id }}</span>{% endif %}
+      {%- else -%}
+      {% if r.asn %}<span class="ttd-name">AS{{ r.asn }} {{ r.name or '' }}</span>{% else %}<span class="muted">unknown (never resolved)</span>{% endif %}
+      {%- endif -%}
+    </td>
+    <td class="ttd-cell">{% if r.down %}{{ range_lines(r) }}{% else %}<span class="muted">nothing taken down yet</span>{% endif %}</td>
+    <td class="num" data-label="From first seen"><span class="ttd-sw ttd-sw--row" aria-hidden="true"></span>{{ r.med_first_s }} <span class="ops-d ops-d--m">{% if r.down %}p90 {{ r.p90_first_s }}{% endif %}</span></td>
+    <td class="num" data-label="From report"><span class="ttd-sw ttd-sw--rep ttd-sw--row" aria-hidden="true"></span>{{ r.med_rep_s }} <span class="ops-d ops-d--l">{% if r.n_rep %}p90 {{ r.p90_rep_s }}, {{ r.n_rep }} reported{% else %}{{ r.reported or 0 }} reported{% endif %}</span></td>
+    <td class="num" data-label="Taken down">{{ r.down }}<span class="ops-of"> / {{ r.total }}</span> <span class="ops-d">{{ r.down_pct }}%</span></td>
+    <td class="num" data-label="Still up">{{ r.up or 0 }} <span class="ops-d">{% if r.live_now %}{{ r.live_now }} live{% endif %}</span></td>
+  </tr>
+  {%- else %}
+  {{ ui.empty_row(6, "No flagged domains yet. Confirm a domain as phishing and it is tracked here.", "/review", "Open the review queue") }}
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{{ ops.show_all(kind ~ "-rows", rows | length, "registrars" if kind == "registrar" else "networks") }}
+{%- endmacro %}
+
+{% macro hbar(w, n, tone="") -%}
+<span class="hbar-cell"><svg class="hbar{{ ' hbar--' ~ tone if tone }}" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="hbar-track" x="0" y="0" width="100" height="8"/><rect class="hbar-fill" x="0" y="0" width="{{ w }}" height="8"/></svg><span class="hbar-n">{{ n }}</span></span>
+{%- endmacro %}
 
 {% block body %}
-{% call ui.page_head("Takedowns", sub="How fast phishing domains go away after CyberCheck finds or reports them, per registrar and hosting network.") %}
-  {% call ui.filter_bar(action="/takedown", label="Takedown filters", apply="Show") %}
+{%- set total = summary.total or 0 %}
+{%- set down = summary.down or 0 %}
+{%- set up = summary.up or 0 %}
+{%- set live = summary.live_now or 0 %}
+{#- which domains every number on the page counts: in the head, before the numbers -#}
+{% call ui.page_head("Takedowns", icon="flag") %}
+  {% call ui.filter_bar(action="/takedown", label="Takedown filters", apply="Show", class_="ops-scopebar") %}
     {{ ui.filter_pill("Domains", "scope", scope_options, selected=scope, id="scope") }}
   {% endcall %}
 {% endcall %}
 
-{%- set total = summary.total or 0 %}
-<div class="ops-head-row">
-  {% call ops.tiles("Takedowns in numbers") %}
-    {{ ops.tile("flagged domains", total, "list") }}
-    {{ ops.tile("taken down", summary.down or 0, "done", total=total if total else None, tone="teal" if summary.down else None) }}
-    {{ ops.tile("still up", summary.up or 0, "danger", total=total if summary.up else None, tone="red" if summary.live_now else ("amber" if summary.up else None), hint=(summary.live_now ~ " with a live page") if summary.live_now else None, href="#still-up" if summary.up else None) }}
-    {{ ops.tile("median, first seen to takedown", summary.med_first_s, "clock", hint="p90 " ~ summary.p90_first_s) }}
-    {{ ops.tile("median, report to takedown", summary.med_rep_s, "report", hint="p90 " ~ summary.p90_rep_s ~ ", from " ~ (summary.n_rep or 0) ~ " reported") }}
-  {% endcall %}
-  <div class="ops-gauge-card">
-    {{ ui.gauge(summary.down or 0, total, "Gone so far", shown=(summary.down or 0) | compact, shown_total=total | compact, tone="teal") }}
-  </div>
+<div class="kcards ops-kcards" role="group" aria-label="Takedowns in numbers">
+  {{ ui.kpi_card("Time to takedown", summary.med_first_s, desc="median from first seen, " ~ down ~ " taken down; nine in ten were gone by the p90 time",
+                 delta="p90 " ~ summary.p90_first_s) }}
+  {%- if summary.n_rep %}
+  {{ ui.kpi_card("After a report", summary.med_rep_s, desc="median from report, " ~ summary.n_rep ~ " taken down after one", delta="p90 " ~ summary.p90_rep_s) }}
+  {%- else %}
+  {{ ui.kpi_card("After a report", "-", desc="no takedown after a report yet",
+                 delta=(summary.reported ~ " reported, none gone") if summary.reported else "nothing reported yet") }}
+  {%- endif %}
+  {{ ui.kpi_card("Still up", up, total=total if total else None, desc="of flagged domains", highlight=live > 0,
+                 delta=(live ~ " with a live page") if live else "no live page", href="#still-up" if up else None) }}
+  {{ ui.kpi_card("Taken down", down, total=total if total else None, desc="gone since CyberCheck flagged them",
+                 delta=((100 * down / total) | round | int ~ "%") if total else "nothing flagged yet") }}
 </div>
+
+<div class="ttd-groups">
+  {{ ui.segmented([("#by-registrar", "Registrars", by_registrar | length), ("#by-as", "Hosting networks", by_as | length)], active="#by-registrar", label="Group takedown times") }}
+  {% call ui.panel("By registrar", id="by-registrar", sub="fastest median first", flush=True) %}
+    {% if by_registrar | length > 5 %}{{ verdict_strip(verdicts.registrar, "Registrars at a glance") }}{% endif %}
+    {{ league_table(by_registrar, "registrar", "Takedown times by registrar") }}
+  {% endcall %}
+  {% call ui.panel("By hosting network", id="by-as", sub="fastest median first", flush=True) %}
+    {% if by_as | length > 5 %}{{ verdict_strip(verdicts.as, "Hosting networks at a glance") }}{% endif %}
+    {{ league_table(by_as, "as", "Takedown times by hosting network") }}
+  {% endcall %}
+</div>
+
+{% call ui.panel("Still up", id="still-up", sub=("the oldest 200" if still_up | length == 200 else "oldest first") if still_up else None, flush=True) %}
+  {% call ui.table(["Domain", "Brand", ("Up for", "num"), ("Since report", "num"), "Page", "Registrar and network", "Last check"], label="Domains still up", id="up-rows", tall=True, rows=True, class_="table--cards ops-t ops-short") %}
+    {% for r in still_up %}
+    <tr data-href="/domain/{{ r.id }}">
+      <td class="card-title">{{ ui.dom(r.registered_domain, r.unicode_domain, href="/domain/" ~ r.id) }}</td>
+      <td class="muted">{{ r.brand_id or '' }}</td>
+      <td class="num nowrap" data-label="Up for"{% if r.age_tone %} title="{{ 'up for more than 7 days' if r.age_tone == 'red' else 'up for more than 3 days' }}"{% endif %}>{% if r.age_tone %}{{ ops.mark('■' if r.age_tone == 'red' else '▲', r.age_tone) }}{% endif %}{{ r.age_s }}</td>
+      <td class="num nowrap" data-label="Since report">{% if r.reported_at %}{{ r.reported_s }}{% else %}<span class="muted">not reported</span>{% endif %}</td>
+      <td class="nowrap ops-calm">{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% else %}<span class="muted">not checked</span>{% endif %}
+        {#- a live page resolves: the DNS state is news only when one of the two is not so -#}
+        {%- if r.live_state != 'live' or r.dns_state != 'resolves' %} <span class="ops-d">DNS {{ (r.dns_state or 'unknown') | replace('_', ' ') }}</span>{% endif %}</td>
+      <td class="ops-last">{{ holder(r) }}</td>
+      <td class="nowrap muted" data-label="Checked">{{ ui.ago(r.enriched_at) }}</td>
+    </tr>
+    {% else %}{{ ui.empty_row(7, "Nothing flagged is still up.") }}{% endfor %}
+  {% endcall %}
+  {{ ops.show_all("up-rows", still_up | length, "still up") }}
+{% endcall %}
 
 <div class="grid-aside">
   {% call ui.panel("How long until takedown", id="hist", sub="domains already taken down", flush=True) %}
@@ -50,74 +157,36 @@
       <tr>
         <td class="nowrap">{{ b.label }}</td>
         <td>{{ hbar(b.first_w, b.first) }}</td>
-        <td>{{ hbar(b.rep_w, b.rep) }}</td>
+        <td>{{ hbar(b.rep_w, b.rep, "rep") }}</td>
       </tr>
       {% endfor %}
     {% endcall %}
   {% endcall %}
 
   {% call ui.panel("What these numbers mean", id="method") %}
-    <p>These numbers only cover domains CyberCheck flagged and is tracking ({{ scope_label | lower }}). They are not a
-    registrar's or hosting provider's overall record, and small groups say little.</p>
-    <p>A domain counts as taken down when CyberCheck first saw one of these: NXDOMAIN on two checks in a row, a registry
-    <code>clientHold</code> or <code>serverHold</code> status in RDAP, or the page fetcher finding the page gone after it
-    had been live. Tracked domains are checked about hourly for {{ track_days }} days, so times are accurate to roughly an hour.</p>
-    <p class="hint">"First seen" is when CyberCheck first saw the domain, usually from its certificate. Report times only count takedowns that came after the report.</p>
+    <p>They only cover domains CyberCheck flagged and tracks ({{ scope_label[:1] | lower }}{{ scope_label[1:] }}): not a registrar's or host's
+    overall record, and small groups say little.</p>
+    <p>A domain counts as taken down at the first of: NXDOMAIN on two checks in a row, a registry <code>clientHold</code> or
+    <code>serverHold</code> status in RDAP, or the page gone after it had been live. Domains are checked about hourly for
+    {{ track_days }} days, so times are accurate to roughly an hour.</p>
+    <p class="hint">First seen is usually the first certificate. Report times only count takedowns that came after the report.</p>
   {% endcall %}
 </div>
 
-{{ ui.tabs([("#by-registrar", "By registrar", by_registrar | length), ("#by-as", "By hosting network", by_as | length)], active="#by-registrar", label="Group takedown times") }}
-{% call ui.panel("By registrar", id="by-registrar", flush=True) %}
-  {% call ui.table(["Registrar"] + AGG_HEAD, label="Takedown times by registrar") %}
-    {% for r in by_registrar %}
-    <tr>
-      <td>{% if r.name %}{{ r.name }}{% else %}<span class="muted">unknown (no RDAP data)</span>{% endif %}{% if r.iana_id %} <span class="muted">IANA {{ r.iana_id }}</span>{% endif %}</td>
-      {{ agg_cells(r) }}
-    </tr>
-    {% else %}{{ ui.empty_row(9, "No flagged domains yet. Confirm a domain as phishing and it is tracked here.", "/review", "Open the review queue") }}{% endfor %}
-  {% endcall %}
-{% endcall %}
-{% call ui.panel("By hosting network", id="by-as", flush=True) %}
-  {% call ui.table(["Hosting network"] + AGG_HEAD, label="Takedown times by hosting network") %}
-    {% for r in by_as %}
-    <tr>
-      <td>{% if r.asn %}AS{{ r.asn }} {{ r.name or '' }}{% else %}<span class="muted">unknown (never resolved)</span>{% endif %}</td>
-      {{ agg_cells(r) }}
-    </tr>
-    {% else %}{{ ui.empty_row(9, "No flagged domains yet.") }}{% endfor %}
-  {% endcall %}
-{% endcall %}
-
-{% call ui.panel("Still up", id="still-up", sub=(still_up | length) ~ ("+, oldest first" if still_up | length == 200 else ", oldest first"), flush=True) %}
-  {% call ui.table(["Domain", ("Age", "num"), ("Since report", "num"), "DNS", "Page", "Registrar", "Hosting", "Last check"], label="Domains still up", tall=True, rows=True) %}
-    {% for r in still_up %}
-    <tr data-href="/domain/{{ r.id }}">
-      <td>{{ ui.dom(r.registered_domain, r.unicode_domain, href="/domain/" ~ r.id) }}{% if r.brand_id %}<span class="ops-sub">{{ r.brand_id }}</span>{% endif %}</td>
-      <td class="num nowrap">{% if r.age_tone %}<span class="tone-{{ r.age_tone }}" title="{{ 'up for more than 7 days' if r.age_tone == 'red' else 'up for more than 3 days' }}"><span aria-hidden="true">{{ '■' if r.age_tone == 'red' else '▲' }} </span>{{ r.age_s }}</span>{% else %}{{ r.age_s }}{% endif %}</td>
-      <td class="num nowrap">{% if r.reported_at %}{{ r.reported_s }}{% else %}<span class="muted" title="not reported yet">-</span>{% endif %}</td>
-      <td class="muted">{{ (r.dns_state or '-') | replace('_', ' ') }}</td>
-      <td>{% if r.live_state and r.live_state != 'unknown' %}{{ ui.live_pill(r.live_state) }}{% else %}<span class="muted">-</span>{% endif %}</td>
-      <td>{{ r.registrar or '-' }}</td>
-      <td>{{ hosting(r) }}</td>
-      <td class="nowrap">{{ ui.ago(r.enriched_at) }}</td>
-    </tr>
-    {% else %}{{ ui.empty_row(8, "Nothing flagged is still up.") }}{% endfor %}
-  {% endcall %}
-{% endcall %}
-
-{% call ui.panel("Recently taken down", id="recent", sub="newest first", flush=True) %}
-  {% call ui.table(["Domain", "Signal", "When", ("From first seen", "num"), ("From report", "num"), "Registrar", "Hosting"], label="Recently taken down", rows=True) %}
+{% call ui.panel("Recently taken down", id="recent", sub="newest first" if recent else None, flush=True) %}
+  {% call ui.table(["Domain", "Brand", "Signal", "When", ("From first seen", "num"), ("From report", "num"), "Registrar and network"], label="Recently taken down", id="recent-rows", tall=True, rows=True, class_="table--cards ops-t ops-short") %}
     {% for r in recent %}
     <tr data-href="/domain/{{ r.id }}">
-      <td>{{ ui.dom(r.registered_domain, r.unicode_domain, href="/domain/" ~ r.id) }}{% if r.brand_id %}<span class="ops-sub">{{ r.brand_id }}</span>{% endif %}</td>
-      <td>{{ ui.pill(r.signal_s, "teal", "✓", title="How CyberCheck saw it go") }}</td>
+      <td class="card-title">{{ ui.dom(r.registered_domain, r.unicode_domain, href="/domain/" ~ r.id) }}</td>
+      <td class="muted">{{ r.brand_id or '' }}</td>
+      <td class="nowrap" title="How CyberCheck saw it go">{{ r.signal_s }}</td>
       <td class="nowrap">{{ ui.ago(r.takedown_at) }}</td>
-      <td class="num">{{ r.h_first_s }}</td>
-      <td class="num">{{ r.h_rep_s }}</td>
-      <td>{{ r.registrar or '-' }}</td>
-      <td>{{ hosting(r) }}</td>
+      <td class="num nowrap" data-label="From first seen">{{ r.h_first_s }}</td>
+      <td class="num nowrap" data-label="From report">{% if r.h_rep is not none %}{{ r.h_rep_s }}{% else %}<span class="muted" title="Not reported, or taken down before the report">-</span>{% endif %}</td>
+      <td class="ops-last">{{ holder(r) }}</td>
     </tr>
     {% else %}{{ ui.empty_row(7, "No takedowns seen yet. Tracked domains are checked about hourly.") }}{% endfor %}
   {% endcall %}
+  {{ ops.show_all("recent-rows", recent | length, "taken down") }}
 {% endcall %}
 {% endblock %}

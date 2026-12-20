@@ -89,7 +89,7 @@ def test_ops_static_files_are_served_and_self_contained():
 # ---- AI ---------------------------------------------------------------------------------------------------
 
 def test_call_status_and_spend_tone():
-    assert pages_ai.call_status("ok") == ("ok", "teal", "●")
+    assert pages_ai.call_status("ok") == ("ok", "green", "●")        # ok is calm, not orange
     assert pages_ai.call_status("refusal")[1:] == ("amber", "▲")
     assert pages_ai.call_status("pending")[1] == "outline"
     assert pages_ai.call_status("api_error") == ("api error", "red", "■")
@@ -194,19 +194,42 @@ def test_ai_page_renders_meters_states_and_filters(monkeypatch):
     assert r.status_code == 200 and r.headers["content-security-policy"] == app_mod.CSP
     t = r.text
     assert_clean_page(t)
-    assert "AI checks and spend" in t and "AI not available" in t and "daily AI budget used up" in t
-    # the daily meter is over its cap (red, full), the month is under (violet), triage at 25%
-    assert 'class="spend-item spend-item--over" data-ai-spend="day"' in t and "Cap reached." in t
+    assert "page-sub" not in t and "AI not available" in t and "daily AI budget used up" in t
+    # the page head names the section and says AI is paused (a cap was reached, so not just switched off)
+    assert '<span class="page-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-spark"/>' in t
+    assert re.search(r'<h1>AI usage <span class="page-count page-count--red">paused</span></h1>', t)
+    # why it is paused, right under the head
+    notice = t[t.index('<div class="flash flash--error" role="group" aria-label="AI availability">'):]
+    assert "AI not available: daily AI budget used up." in notice[:notice.index("</div>")]
+    # the daily meter is over its cap (red, full), the month is under, triage at 25%
+    caps = section(t, "caps")
+    assert '<li class="ops-cap ops-cap--over" data-cap="day">' in caps and "Cap reached." in caps
+    assert '<li class="ops-cap ops-cap--ok" data-cap="month">' in caps
     assert '<svg class="meter meter--red"' in t and '<svg class="meter meter--violet"' in t
     assert 'width="100" height="4"/></svg>' in t and 'width="25" height="4"/></svg>' in t
     assert "$1.70" in t and "of $1.60" in t and "$12.00" in t and "of $48.00" in t
-    assert re.search(r'<div class="n">2</div><div class="l">pages waiting for a check', t)
+    assert re.search(r'<span class="kcard-l">Waiting for a check</span>.*?<span class="kcard-val">2</span>', t, re.S)
+    assert re.search(r'<a class="kcard kcard--accent kcard--hl" href="#calls"[^>]*>\s*<span class="kcard-head">'
+                     r'<span class="kcard-l">Refused or failed', t)
     # call states: glyph and text with each tone; problems are marked for the "refused or failed only" toggle
     assert "</span>refusal</span>" in t and "</span>pending</span>" in t and "</span>invalid</span>" in t
     assert t.count("<tr data-problem>") == 2 and 'data-filter-problems="calls-rows"' in t
+    # only a call that went wrong has a chip; the other verdicts are plain words
+    assert re.search(r'<td class="ops-calm">\s*<span class="pill[^>]*>.*?</span>AI phishing</span>', t)
+    assert not re.search(r'<td class="ops-calm">[^/]*</span>(?:refusal|invalid)</span>', t)
     assert "refused: cyber" in t and "(fallback)" in t and "AI phishing" in t
+    assert "4 newest, 2 refused or failed" in section(t, "calls")
     assert XSS not in t and "&lt;script&gt;" in t and "<b>boom</b>" not in t and "failed" in t
     assert 'href="/domain/7"' in t
+    # the call log fits a laptop: six columns, the result right after the domain, the model beside the purpose
+    # (named as in the dot grid), the cache tokens beside in / out
+    calls_html = section(t, "calls")
+    assert re.findall(r'<th scope="col"[^>]*>([^<]+)</th>', calls_html) == [
+        "When", "Domain", "Result", "Purpose", "Cost", "Tokens in / out, then cache"]
+    assert 'Page judge <span class="ops-d">claude-opus-5-5' in calls_html and ">page_judge<" not in t
+    assert '100 / 20 <span class="ops-d ops-d--l">cache 0 / 0</span>' in calls_html
+    # a call that went fine shows its verdict alone: no "ok" pill in front of it
+    assert "</span>ok</span>" not in calls_html
 
 
 def test_ai_page_with_ai_turned_off_and_no_calls(monkeypatch):
@@ -215,9 +238,49 @@ def test_ai_page_with_ai_turned_off_and_no_calls(monkeypatch):
               "errors_today": 0}
     t = _ai_client(monkeypatch, status, []).get("/ai").text
     assert_clean_page(t)
-    assert "AI not available" in t and "no API key" in t and "AI_ENABLED=false" in t
+    # said once, with what turns it on; the reason ("AI_ENABLED is false") would repeat it
+    notice = t[t.index('aria-label="AI availability">'):]
+    notice = notice[:notice.index("</div>")]
+    assert "AI is off. Set <code>AI_ENABLED=true</code> in <code>.env</code> to turn it on." in notice
+    assert "no API key" in notice and "AI not available" not in t and "AI_ENABLED is false" not in t
+    # switched off on purpose: information, not an error
+    assert '<div class="flash flash--info" role="group" aria-label="AI availability">' in t and "flash--error" not in t
+    assert re.search(r'<h1>AI usage <span class="page-count page-count--muted">off</span></h1>', t)
     assert "No AI calls yet." in t and "The judge job has not run yet." in t
     assert 'data-filter-for="calls-rows"' not in t                  # no filter box over an empty table
+
+
+def test_ai_page_says_when_the_judge_stopped_early(monkeypatch):
+    # AI is available, but the judge's last run stopped before the next call would pass the cap: the head and a
+    # notice at the top say so (instead of leaving it inside the job's JSON); the reason stays text
+    status = {**AI_STATUS, "available": True, "reason": None, "spent_today": 1.42, "refusals_today": 0, "errors_today": 0}
+    job = {"last_run": NOW.isoformat(), "ok": True, "duration_s": 0.2,
+           "result": {"judged": 0, "stopped": "daily AI budget reached " + XSS}}
+    t = _ai_client(monkeypatch, status, [_call()], job=job).get("/ai").text
+    assert_clean_page(t)
+    assert re.search(r'<h1>AI usage <span class="page-count page-count--amber">judge stopped</span></h1>', t)
+    # the head's one action stays on this page's task: it jumps to the caps (never off to the review queue)
+    head = t[t.index('<header class="page-head">'):t.index("</header>", t.index('<header class="page-head">'))]
+    assert 'class="page-actions"' in head and 'href="#caps"' in head and "Check the caps" in head
+    assert 'href="/review"' not in head
+    notice = t[t.index('<div class="flash flash--warn" role="group" aria-label="Judge job">'):]
+    notice = notice[:notice.index("</div>")]
+    assert "the judge stopped early: daily AI budget reached &lt;script&gt;" in notice and "2 pages wait" in notice
+    assert XSS not in t and "AI not available" not in t
+    # the job panel agrees with the head: the last run reads "stopped early" (amber), not "ok", and says why
+    judge = section(t, "judge")
+    assert "</span>stopped early</span>" in judge and "</span>ok</span>" not in judge
+    assert "<dt>Why it stopped</dt><dd>daily AI budget reached &lt;script&gt;" in judge
+    # a run that finished normally: no notice, the head reads available, the job's "ok" is calm
+    job["result"] = {"judged": 3}
+    t = _ai_client(monkeypatch, status, [_call()], job=job).get("/ai").text
+    assert 'aria-label="Judge job"' not in t
+    assert re.search(r'<h1>AI usage <span class="page-count">available</span></h1>', t)
+    # nothing stopped and no cap reached: no action in the head at all
+    head = t[t.index('<header class="page-head">'):t.index("</header>", t.index('<header class="page-head">'))]
+    assert 'class="page-actions"' not in head
+    assert '<span class="pill pill--green"><span class="pill-glyph" aria-hidden="true">●</span>ok</span>' in section(t, "judge")
+    assert "Why it stopped" not in t
 
 
 # ---- blocklist --------------------------------------------------------------------------------------------
@@ -232,6 +295,25 @@ def test_annotate_listed_and_event_labels():
     assert pages_blocklist.event_label("blocklist_excluded")[1] == "amber"
     assert pages_blocklist.event_label("something_new") == ("something new", "muted", "○")
     assert set(pages_blocklist.MESSAGE_TONES) == set(pages_blocklist.MESSAGES)
+
+
+def test_listed_per_day_counts_still_listed_domains_by_day():
+    now = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+    rows = [{"blocklist_listed_at": now}, {"blocklist_listed_at": now - timedelta(hours=13)},
+            {"blocklist_listed_at": now - timedelta(days=13)}, {"blocklist_listed_at": now - timedelta(days=30)},
+            {"blocklist_listed_at": None}]
+    s = pages_blocklist.listed_per_day(rows, days=14, now=now)
+    assert len(s) == 14 and s[-1] == 1 and s[-2] == 1 and s[0] == 1 and sum(s) == 3
+    # the newest LIMIT rows all fall inside the window: older days may be missing, so no chart at all
+    assert pages_blocklist.listed_per_day(rows[:2], days=14, now=now, limit=2) is None
+    assert pages_blocklist.listed_per_day(rows[:4], days=14, now=now, limit=4) is not None
+
+
+def test_listed_running_total_ends_on_the_listed_count():
+    # the card's curve: domains listed before the window are the base, and the line ends on the card's number
+    assert pages_blocklist.listed_running_total([1, 0, 2, 0], 10) == [8, 8, 10, 10]
+    assert pages_blocklist.listed_running_total([1, 0, 2], 0) == [1, 1, 3]       # a count that lags never goes negative
+    assert pages_blocklist.listed_running_total(None, 5) is None
 
 
 def _blocklist_client(monkeypatch, tmp_path, listed, excluded=(), events=()):
@@ -264,7 +346,8 @@ def test_blocklist_page_shows_why_each_domain_is_listed(monkeypatch, tmp_path):
     (tmp_path / "hosts.txt").write_text("0.0.0.0 x.top\n")
     listed = [{"id": 7, "registered_domain": "commbank-login.top", "unicode_domain": None, "brand_id": "commbank",
                "status": "confirmed", "final_score": None, "ai_verdict": None, "ai_confidence": None,
-               "live_state": "live", "blocklist_listed_at": NOW - H, "blocklist_expires_at": NOW + timedelta(days=3)},
+               "live_state": "live", "blocklist_listed_at": NOW - timedelta(days=3),
+               "blocklist_expires_at": NOW + timedelta(days=3)},
               {"id": 8, "registered_domain": XSS + ".top", "unicode_domain": None, "brand_id": "anz",
                "status": "open", "final_score": 93, "ai_verdict": "phishing", "ai_confidence": 0.92,
                "live_state": "unknown", "blocklist_listed_at": NOW, "blocklist_expires_at": NOW + timedelta(days=80)}]
@@ -277,14 +360,21 @@ def test_blocklist_page_shows_why_each_domain_is_listed(monkeypatch, tmp_path):
     t = r.text
     assert_clean_page(t)
     assert 'class="flash flash--error" role="alert"' in t and "The build failed" in t
-    # why: a reviewer's decision, or the automated rule with its score and AI verdict
+    # why: a reviewer's decision, or the automated rule with its score and AI verdict, in words (everything here is
+    # phishing, so a mark on each row would say nothing)
     listed_html = section(t, "listed")
-    assert "confirmed phishing" in listed_html and "by a reviewer" in listed_html
-    assert "score 93" in listed_html and "AI phishing" in listed_html and "92%" in listed_html
-    assert "soon, unless still live" in listed_html and "</span>live</span>" in listed_html
+    reviewed, by_rule = listed_html.split('data-href="/domain/8"')
+    assert "Confirmed by a reviewer" in reviewed and "not reviewed yet" not in reviewed
+    assert 'Rules: score 93, AI phishing 92%\n        <span class="ops-d">not reviewed yet</span>' in by_rule
+    # an entry that expires soon is the one thing marked in this list
+    assert re.search(r'data-label="Expires"><span class="ops-mark ops-mark--red" aria-hidden="true">▲</span>\d{4}-\d\d-\d\d '
+                     r'<span class="ops-d">unless still live</span></td>', reviewed)
+    assert "ops-mark" not in by_rule and "</span>live</span>" in reviewed and "not checked" in by_rule
     # every POST and its fields; removing asks first (with JS), and there is no publish button
     assert 'action="/blocklist/rebuild"' in t
-    assert re.search(r'<form method="post" action="/blocklist/7/exclude" class="ops-exclude">\s*'
+    # removing sits behind a disclosure in the row (a native <details>, so it works without JS)
+    assert re.search(r'<details class="ops-remove">\s*<summary class="btn btn--sm btn--quiet">Remove</summary>\s*'
+                     r'<form method="post" action="/blocklist/7/exclude" class="ops-exclude">\s*'
                      r'<label class="visually-hidden" for="note-7">', t)
     assert 'name="note" maxlength="500"' in t and 'data-confirm="Remove commbank-login.top from the blocklist?"' in t
     assert 'action="/blocklist/9/include"' in t and "Allow on blocklist again" in t
@@ -292,12 +382,61 @@ def test_blocklist_page_shows_why_each_domain_is_listed(monkeypatch, tmp_path):
     assert "scripts/publish-blocklist.sh" in t
     # status of the build and the files
     assert "A rebuild was requested" in t and "serial 2026111601" in t
-    assert re.search(r'<div class="n">2</div><div class="l">held back \(CZDS terms\)', t)
+    assert re.search(r"<dt>Last build</dt><dd>\d{4}-\d\d-\d\d \d\d:\d\d UTC</dd>", section(t, "build"))
+    # the domains listed by the rules alone are one click from review
+    assert re.search(r'<a class="kcard kcard--accent kcard--hl" href="/review\?ai=phishing"[^>]*>\s*<span class="kcard-head">'
+                     r'<span class="kcard-l">Not reviewed yet</span>', t)
+    assert "2 held back</span>" in t and "Held back: found in CZDS zone files" in t
+    # the head says when the files were written; how many are listed is the first tile's number
+    assert "<h1>Blocklist</h1>" in t and re.search(r'class="page-actions">\s*<span class="ops-head-note">Built <time', t)
+    assert 'action="/blocklist/rebuild"' in t.split('class="page-actions"', 1)[1].split("</header>", 1)[0]
+    # the listed card draws the last 14 days from the listed rows (one added three days ago, one this hour), as a
+    # running total that ends on the card's number (four days above zero: enough points for a chart)
+    assert re.search(r'<span class="kcard-l">Listed</span>.*?<span class="kcard-val">2</span>.*?\+2 in 7 days.*?'
+                     r'<svg class="area area--accent kcard-chart" viewBox="0 0 120 40" preserveAspectRatio="none" role="img" '
+                     r'aria-label="Domains listed now, running total by the day they were added, last 14 days: 14 points, '
+                     r'peak 2, latest 2"', t, re.S)
+    # the change log keeps to its own scroll box beside the rules
+    assert 'class="data table--cards ops-t ops-short"' in section(t, "changes") and "table-wrap--tall" in section(t, "changes")
     assert 'href="/blocklist/files/hosts.txt" download' in t and 'data-copy-path="/blocklist/files/hosts.txt"' in t
     assert "not built yet" in t                                   # the other files
     # hostile text stays text
     assert XSS not in t and "&lt;script&gt;alert(1)&lt;/script&gt;.top" in t and "<i>wait</i>" not in t
     assert "wait&lt;/i&gt; by rev@example.org" in t
+
+
+def test_blocklist_listed_card_draws_no_chart_for_a_single_day(monkeypatch, tmp_path):
+    # both domains listed within the last hour: the running total is above zero on at most two days, and a lone
+    # step would read as a glitch, so the card shows its number and delta without a corner chart
+    listed = [{"id": n, "registered_domain": f"x{n}.top", "unicode_domain": None, "brand_id": None,
+               "status": "confirmed", "final_score": None, "ai_verdict": None, "ai_confidence": None,
+               "live_state": "unknown", "blocklist_listed_at": NOW - n * timedelta(minutes=20),
+               "blocklist_expires_at": NOW + timedelta(days=80)} for n in (1, 2)]
+    t = _blocklist_client(monkeypatch, tmp_path, listed).get("/blocklist").text
+    assert_clean_page(t)
+    card = t[t.index('<span class="kcard-l">Listed</span>'):]
+    card = card[:card.index("</a>")]
+    assert '<span class="kcard-val">2</span>' in card and "+2 in 7 days" in card
+    assert "kcard-chart" not in card and "<svg" not in card
+
+
+def _listed(n: int) -> list[dict]:
+    return [{"id": i, "registered_domain": f"parcel{i}.example", "unicode_domain": None, "brand_id": "auspost",
+             "status": "confirmed", "final_score": None, "ai_verdict": None, "ai_confidence": None, "live_state": "live",
+             "blocklist_listed_at": NOW, "blocklist_expires_at": NOW + timedelta(days=80)} for i in range(1, n + 1)]
+
+
+def test_a_long_list_is_cut_by_css_only_and_opens_with_a_plain_link(monkeypatch, tmp_path):
+    # twelve listed domains: the page shows ten (ops.css), but every row and its Remove form is in the HTML, and the
+    # link under the table opens the rest without JS (it points at the table's body)
+    t = _blocklist_client(monkeypatch, tmp_path, _listed(12)).get("/blocklist").text
+    html = section(t, "listed")
+    assert html.count('<tr data-href="/domain/') == 12 and html.count('/exclude" class="ops-exclude"') == 12
+    assert re.search(r'<table class="data [^"]*\bops-short\b', html) and '<tbody id="listed-rows"' in html
+    assert '<a href="#listed-rows" data-show-all="listed-rows">Show all 12 domains</a>' in html
+    assert 'data-filter-for="listed-rows"' in html                  # the filter searches all twelve (ops.js)
+    t = _blocklist_client(monkeypatch, tmp_path, _listed(10)).get("/blocklist").text
+    assert "Show all" not in t and "data-show-all" not in t
 
 
 def test_blocklist_page_when_nothing_is_listed(monkeypatch, tmp_path):
@@ -311,7 +450,7 @@ def test_blocklist_page_when_nothing_is_listed(monkeypatch, tmp_path):
 # ---- CZDS -------------------------------------------------------------------------------------------------
 
 def test_zone_state_groups_and_summary():
-    assert pages_czds.zone_state("ok") == {"group": "ok", "tone": "teal", "glyph": "●", "label": "ok",
+    assert pages_czds.zone_state("ok") == {"group": "ok", "tone": "green", "glyph": "●", "label": "ok",
                                            "text": "processed"}
     assert pages_czds.zone_state(None)["group"] == "waiting" and pages_czds.zone_state(None)["label"] == "pending"
     assert pages_czds.zone_state("downloading")["tone"] == "outline"
@@ -326,7 +465,7 @@ def test_zone_state_groups_and_summary():
     assert pages_czds.zone_summary([]) == []
 
 
-def _czds_client(monkeypatch, zones, runs=(), hits=(), has_credentials=True):
+def _czds_client(monkeypatch, zones, runs=(), hits=(), has_credentials=True, job=None, tlds=("top", "shop", "au")):
     async def fake_fetchall(sql, params=()):
         if "FROM czds_zones" in sql:
             return list(zones)
@@ -338,10 +477,10 @@ def _czds_client(monkeypatch, zones, runs=(), hits=(), has_credentials=True):
 
     async def fake_fetchone(sql, params=()):
         if "FROM kv" in sql:
-            return {"value": {"ok": True, "duration_s": 3.2, "result": {"zones": 2}}, "updated_at": NOW}
+            return {"value": job or {"ok": True, "duration_s": 3.2, "result": {"zones": 2}}, "updated_at": NOW}
         return {"stored_by_czds": 5, "new_24h": 1, "new_7d": 4, "known_7d": 2}
     cfg = czds.CzdsConfig(username="u@example.org" if has_credentials else "",
-                          password="pw-not-shown" if has_credentials else "", tlds=("top", "shop", "au"))
+                          password="pw-not-shown" if has_credentials else "", tlds=tlds)
     monkeypatch.setattr(pages_czds, "fetchall", fake_fetchall)
     monkeypatch.setattr(pages_czds, "fetchone", fake_fetchone)
     monkeypatch.setattr(czds, "load_config", lambda s=None: cfg)
@@ -361,31 +500,75 @@ def test_czds_page_zone_states_are_clear(monkeypatch):
     t = _czds_client(monkeypatch, zones, runs).get("/czds").text
     assert_clean_page(t)
     assert "pw-not-shown" not in t and "u@example.org" not in t
+    assert "<h1>CZDS zones</h1>" in t
+    # the failing zone is said by the marked tile and counted by the panel, not a third time by the head
+    assert re.search(r'<a class="kcard kcard--accent kcard--hl" href="#zones"[^>]*>.*?<span class="kcard-val">1</span>'
+                     r'<span class="of"> / 3</span>.*?1 failing</span>', t, re.S)
+    assert "one per TLD in CZDS_TLDS; 2 of 3 approved for this account" in t
     zones_html = section(t, "zones")
     assert '<tr class="ops-row--ok">' in zones_html and '<tr class="ops-row--problem">' in zones_html
     assert "1 failing" in zones_html and "1 up to date" in zones_html
-    assert "</span>ok</span>" in zones_html and "</span>error</span>" in zones_html and "processed" in zones_html
+    assert re.search(r'title="processed">.*?</span>ok</span>', zones_html) and "</span>error</span>" in zones_html
+    # what went wrong sits beside the state, as text
+    assert '</span>error</span> <span class="ops-d ops-err">&lt;script&gt;alert(1)&lt;/script&gt;</span>' in zones_html
     assert XSS not in t and "&lt;script&gt;" in t
     assert re.search(r'<time datetime="[^"]+" title="[^"]+ UTC">in [45]h</time>', zones_html)
-    assert '<tr class="ops-row--warning">' in section(t, "runs") and "HTTP 503" in t
+    # one line a zone, every number with its own column; one card per zone on a phone, without the empty values
+    assert re.findall(r'<th scope="col"[^>]*>([^<]+)</th>', zones_html) == [
+        "Zone", "State", "Downloaded", "Processed", "Next", "Names", "New", "Removed", "Hits, new", "File"]
+    assert 'class="data table--cards ops-t ops-short"' in zones_html
+    assert re.search(r'data-label="Hits">2 <span class="ops-d"></span></td>', zones_html) and 'class="nowrap" data-label="Downloaded">' in zones_html
+    shop = zones_html.split(".shop</td>")[1].split("</tr>")[0]
+    assert shop.count("ops-none") == 8 and 'class="nowrap ops-none" data-label="Downloaded">' in shop
+    runs_html = section(t, "runs")
+    assert '<tr class="ops-row--warning">' in runs_html and '</span>retrying</span> <span class="ops-d ops-err">HTTP 503</span>' in runs_html
     assert 'not in CZDS</span> <span class="dom">au</span>' in t
     assert '"zones": 2' in t and "No CZDS hits in the last 30 days." in t
     assert "<form" not in t.split("<main", 1)[1]                    # GET only: no forms on this page
 
 
+def test_czds_hits_show_both_scores_and_name_the_source_only_when_it_is_news(monkeypatch):
+    base = {"unicode_domain": None, "brand_id": "commbank", "tier": "high", "score": 71, "status": "open", "czds_at": NOW,
+            "dns_state": "resolves", "live_state": "live", "ai_verdict": "phishing"}
+    hits = [{**base, "id": 1, "registered_domain": "seen-first.example", "source": "ct", "final_score": 100},
+            {**base, "id": 2, "registered_domain": "zone-only.example", "source": "czds", "final_score": None}]
+    html = section(_czds_client(monkeypatch, [], hits=hits).get("/czds").text, "hits")
+    assert re.findall(r'<th scope="col"[^>]*>([^<]+)</th>', html) == [
+        "When", "Tier", "Score / combined", "Domain", "Brand", "Checks", "Status"]
+    first, second = html.split('data-href="/domain/2"')
+    # the zone file is what this list is about: the source is said only when something else saw the domain first
+    assert "CT first, then CZDS" in first and "first, then CZDS" not in second
+    assert re.search(r'data-label="Score"><span class="muted">71</span> <span class="ops-combined"><span class="ops-sep muted" aria-hidden="true">/ </span>'
+                     r'<span class="visually-hidden">combined </span>100</span>', first)
+    assert re.search(r'data-label="Score"><span>71</span> <span class="ops-combined"></span>', second)
+    # the tier is the one chip of a row; checks and status are plain words
+    assert re.search(r'<td class="ops-checks ops-calm">\s*<span class="muted">DNS resolves</span>', first)
+
+
 def test_czds_page_without_credentials_shows_setup_steps(monkeypatch):
-    t = _czds_client(monkeypatch, [], has_credentials=False).get("/czds").text
+    job = {"ok": True, "duration_s": 0.0, "result": {"skipped": "no CZDS credentials " + XSS}}
+    t = _czds_client(monkeypatch, [], has_credentials=False, job=job).get("/czds").text
     assert_clean_page(t)
     assert "no CZDS credentials" in t and 'id="setup"' in t and "CZDS_PASSWORD" in t
+    # a run that skipped its work reads "skipped" with the reason, not "ok"
+    job_html = section(t, "job")
+    assert "</span>skipped</span>" in job_html and "</span>ok</span>" not in job_html
+    assert "<dt>Why</dt><dd>no CZDS credentials &lt;script&gt;" in job_html and XSS not in t
+    assert re.search(r'<h1>CZDS zones <span class="page-count page-count--muted">not set up</span></h1>', t)
+    # nothing to count yet: the setup steps lead, and the empty hit and file tables are left out
+    assert 'class="kcards' not in t and 'id="hits"' not in t and 'id="runs"' not in t
+    # the head is the title alone; how the job works is in its panel
+    assert "page-sub" not in t and "scores the new" in job_html
+    # no CZDS_TLDS either: the empty zones table says what to do and links to the steps
+    t = _czds_client(monkeypatch, [], has_credentials=False, job=job, tlds=()).get("/czds").text
+    zones_html = section(t, "zones")
+    assert "No zones yet." in zones_html and '<a href="#setup">Set up CZDS</a>' in zones_html
 
 
 # ---- bot --------------------------------------------------------------------------------------------------
 
 def test_bot_helpers():
-    assert pages_bot.verdict_look("confirmed") == ("confirmed", "red", "■")
-    assert pages_bot.verdict_look("official")[1:] == ("teal", "✓")
-    assert pages_bot.verdict_look("not_a_domain") == ("not a domain", "muted", "○")
-    assert pages_bot.verdict_look(None)[0] == "unknown"
+    assert [pages_bot.verdict_label(v) for v in ("confirmed", "not_a_domain", None)] == ["confirmed", "not a domain", "unknown"]
     assert pages_bot.chat_look("pending") == ("pending", "amber", "▲")
     chats = [{"chat_id": 1, "effective": "allowed"}, {"chat_id": 2, "effective": "pending"},
              {"chat_id": 3, "effective": "blocked"}, {"chat_id": 4, "effective": "pending"}]
@@ -393,14 +576,17 @@ def test_bot_helpers():
     assert [c["chat_id"] for c in pending] == [2, 4] and [c["chat_id"] for c in others] == [1, 3]
 
 
-def _bot_client(monkeypatch, chats):
+FORWARDED = {"id": 1, "at": NOW, "chat_id": 111, "title": "Ops", "username": None, "host": "https://evil.example/login",
+             "reg": "evil.example", "verdict": "suspicious", "domain_id": None, "tier": None, "domain_status": None,
+             "source": None}
+
+
+def _bot_client(monkeypatch, chats, forwarded=(FORWARDED,)):
     async def fake_fetchall(sql, params=()):
         if "FROM bot_chats" in sql:
             return [dict(c) for c in chats]
         if "WITH ORDINALITY" in sql:
-            return [{"id": 1, "at": NOW, "chat_id": 111, "title": "Ops", "username": None,
-                     "host": "https://evil.example/login", "reg": "evil.example", "verdict": "suspicious",
-                     "domain_id": None, "tier": None, "domain_status": None, "source": None}]
+            return [dict(r) for r in forwarded]
         return []
 
     async def fake_fetchone(sql, params=()):
@@ -431,19 +617,70 @@ def test_bot_page_puts_chats_awaiting_approval_first(monkeypatch):
     assert 'action="/bot/chat/999/status"' in pending and "/bot/chat/111/" not in pending
     assert 'name="status" value="allowed"' in pending and 'name="status" value="blocked"' in pending
     assert "Allow this chat" in pending and 'data-confirm="Block &lt;script&gt;alert(1)&lt;/script&gt;?"' in pending
-    assert re.search(r'<a class="kpi kpi--link kpi--amber" href="#pending">\s*<div class="n">1</div><div class="l">chats waiting', t)
+    # the head says what the bot itself reports; the marked tile says a chat waits
+    assert re.search(r'<h1>Telegram bot <span class="page-count page-count--red">error</span></h1>', t)
+    assert re.search(r'<a class="kcard kcard--accent kcard--hl" href="#pending"[^>]*>\s*<span class="kcard-head">'
+                     r'<span class="kcard-l">Waiting for approval</span>.*?<span class="kcard-val">1</span>', t, re.S)
+    # one chat waits, so allowing it is the page's next step (the ink button); Block is a quiet one beside it
+    assert re.search(r'<button type="submit" class="btn btn--primary btn--sm"[^>]*>Allow this chat', pending)
+    assert re.search(r'<button type="submit" class="btn btn--quiet btn--sm"[^>]*>Block this chat', pending)
+    assert t.count("btn--primary") == 1 and "btn--primary" not in others
     assert "/bot/chat/111/status" in others and "/bot/chat/555/status" in others and "/bot/chat/333/status" in others
     assert "in TELEGRAM_ALLOWED_CHATS, not seen yet" in others
+    # one line a chat: its id and type beside the title, and Allow / Block in the last column
+    assert others.count('<th scope="col"') == 7 and '<span class="ops-d">555 · private</span>' in others
+    notice = t[t.index('<div class="flash flash--error" role="group" aria-label="Bot process">'):]
+    assert "&lt;b&gt;409 conflict&lt;/b&gt;" in notice[:notice.index("</div>")]
     # the process: an error, the token, and forwarded hostnames as text, never links
     assert "token not set (TELEGRAM_BOT_TOKEN)" in t and "<b>409 conflict</b>" not in t and "as @CCBot" in t
     assert 'href="https://evil.example' not in t and "https://evil.example/login" in t
     assert XSS not in t
 
 
+def test_bot_page_with_several_chats_waiting_has_no_ink_button(monkeypatch):
+    # two decisions: neither is "the" next step, so both rows get the same outlined Allow
+    t = _bot_client(monkeypatch, [_chat(1, "pending", "Kim"), _chat(2, "pending", "Lee")]).get("/bot").text
+    pending = section(t, "pending")
+    assert pending.count("Allow this chat</button>") == 2 and "btn--primary" not in t
+    assert len(re.findall(r'<button type="submit" class="btn btn--sm"[^>]*>Allow this chat', pending)) == 2
+
+
+def test_bot_forwarded_domain_keeps_its_tier_once_decided(monkeypatch):
+    rows = [{**FORWARDED, "domain_id": 1, "domain_status": "confirmed", "tier": "high"},
+            {**FORWARDED, "domain_id": 2, "domain_status": "open", "tier": "high"}]
+    decided, waiting = re.findall(r"<tr\b.*?</tr>", section(_bot_client(monkeypatch, [], rows).get("/bot").text, "recent"), re.S)[-2:]
+    assert "confirmed phishing" in decided and '<span class="ops-d">high tier</span>' in decided
+    assert "</span>high</span>" in waiting and ">open</span>" in waiting and "high tier" not in waiting
+
+
+def test_bot_page_before_setup_leads_with_the_steps(monkeypatch):
+    async def fake_fetchall(sql, params=()):
+        return []
+
+    async def fake_fetchone(sql, params=()):
+        return None if "kv" in sql else {}
+    monkeypatch.setattr(pages_bot, "fetchall", fake_fetchall)
+    monkeypatch.setattr(pages_bot, "fetchone", fake_fetchone)
+    monkeypatch.setattr(pages_bot, "settings", lambda: SimpleNamespace(
+        telegram_allowed_chats=[], telegram_bot_token="", bot_daily_limit_per_chat=20))
+    t = client().get("/bot").text
+    assert_clean_page(t)
+    assert re.search(r'<h1>Telegram bot <span class="page-count page-count--muted">not set up</span></h1>', t)
+    assert 'id="setup"' in t and "TELEGRAM_BOT_TOKEN" in t and 'class="kcards' not in t and 'id="recent"' not in t
+    assert "No chats are waiting." in section(t, "pending")
+    # both empty tables point at the steps above them
+    assert '<a href="#setup">Set up the bot</a>' in section(t, "pending")
+    assert '<a href="#setup">Set up the bot</a>' in section(t, "chats")
+
+
 def test_bot_page_with_nothing_waiting(monkeypatch):
     t = _bot_client(monkeypatch, [_chat(5, "allowed", "Sam")]).get("/bot").text
-    assert "No chats are waiting." in section(t, "pending") and "ops-pending" not in t
-    assert '<div class="kpi"><div class="n">0</div><div class="l">chats waiting for approval' in t
+    assert "No chats are waiting." in section(t, "pending")
+    assert 'href="#setup"' not in t                                  # set up: the empty row has no setup link
+    # nothing to decide: the tile is not marked and links nowhere
+    assert re.search(r'<div class="kcard kcard--accent"[^>]*>\s*<span class="kcard-head"><span class="kcard-l">Waiting for approval</span>'
+                     r'.*?<span class="kcard-val">0</span>.*?nothing to decide', t, re.S)
+    assert 'id="setup"' not in t                                     # a chat exists: no setup steps
 
 
 # ---- takedowns --------------------------------------------------------------------------------------------
@@ -459,6 +696,41 @@ def test_histogram_and_bucket_sql():
     assert "count(*) FILTER (WHERE h_rep >= 168) AS rep_b4" in sql and "{where}" in sql
     assert pages_takedown.age_tone(None) is None and pages_takedown.age_tone(30) is None
     assert pages_takedown.age_tone(72) == "amber" and pages_takedown.age_tone(200) == "red"
+
+
+def test_league_axis_and_order():
+    # a log axis from 0 to 30 days: an hour, a day and a week all stay readable, and it never runs past 100
+    assert pages_takedown.axis_pos(None) is None and pages_takedown.axis_pos(0) == 0
+    assert [t["x"] for t in pages_takedown.axis_ticks()] == [15.1, 35.3, 53.5, 68.4, 80.0, 100.0]
+    assert pages_takedown.axis_pos(5000) == 100 and pages_takedown.axis_pos(-3) == 0
+    rows = [{"name": "slow", "total": 4, "down": 2, "up": 2, "med_first": 90.0, "p90_first": 200.0},
+            {"name": "none", "total": 2, "down": 0, "up": 2, "med_first": None},
+            {"name": "fast", "total": 3, "down": 3, "up": 0, "med_first": 2.0, "p90_first": 5.0, "med_rep": 1.0},
+            {"name": "none-more", "total": 5, "down": 0, "up": 5, "med_first": None}]
+    league = pages_takedown.league(rows)
+    assert [r["name"] for r in league] == ["fast", "slow", "none-more", "none"]
+    fast = league[0]
+    assert fast["med_first_s"] == "2.0 h" and fast["down_pct"] == 100 and fast["med_rep_x"] == pages_takedown.axis_pos(1.0)
+    assert 0 < fast["med_first_x"] < fast["p90_first_x"] < league[1]["med_first_x"]
+    assert league[2]["med_first_x"] is None and league[2]["down_pct"] == 0
+
+
+def test_league_verdicts_name_the_fastest_the_slowest_and_the_most_still_up():
+    rows = pages_takedown.league([
+        {"name": "Slow Ltd", "total": 4, "down": 2, "up": 2, "live_now": 0, "med_first": 90.0},
+        {"name": None, "total": 9, "down": 9, "up": 6, "live_now": 6, "med_first": 0.5},   # unknown: left out
+        {"name": "Fast Inc", "total": 3, "down": 3, "up": 0, "med_first": 2.0},
+        {"name": "Never Pty", "total": 5, "down": 0, "up": 5, "live_now": 2, "med_first": None}])
+    v = {x["key"]: x for x in pages_takedown.verdicts(rows, "registrar")}
+    assert (v["fastest"]["name"], v["fastest"]["value"], v["fastest"]["sub"]) == ("Fast Inc", "2.0 h", "median, 3 of 3 taken down")
+    assert (v["slowest"]["name"], v["slowest"]["value"]) == ("Slow Ltd", "3.8 d")
+    assert (v["most-up"]["name"], v["most-up"]["value"], v["most-up"]["tone"]) == ("Never Pty", "5 up", "flame")
+    assert v["most-up"]["sub"] == "2 live, none taken down yet"
+    # one timed group: no "slowest"; nothing still up: no "most still up"; hosting networks are named by AS
+    one = pages_takedown.verdicts(pages_takedown.league([{"asn": 13335, "name": "CF", "total": 1, "down": 1, "up": 0,
+                                                          "med_first": 1.0}]), "as")
+    assert [(x["key"], x["name"]) for x in one] == [("fastest", "AS13335 CF")]
+    assert pages_takedown.verdicts([], "as") == [] and pages_takedown.verdicts(pages_takedown.league([{"asn": None, "up": 3}]), "as") == []
 
 
 def test_takedown_page(monkeypatch):
@@ -488,11 +760,82 @@ def test_takedown_page(monkeypatch):
     t = client().get("/takedown?scope=tracked").text
     assert_clean_page(t)
     assert any("AS first_b0" in s for s in seen)
-    assert t.count("flagged domains") == 1
+    assert t.count('class="kcard-desc">of flagged domains') == 1
     assert 'value="tracked" selected' in t and 'name="scope"' in t and 'method="get" action="/takedown"' in t
+    # the scope filter sits in the page head, before every number it scopes, and only once
+    head = t[t.index('<header class="page-head">'):t.index("</header>", t.index('<header class="page-head">'))]
+    assert 'method="get" action="/takedown"' in head and t.count('action="/takedown"') == 1 and 'class="chip"' not in t
+    assert "<h1>Takedowns</h1>" in head
+    # still up with a live page: the marked tile
+    assert re.search(r'<a class="kcard kcard--accent kcard--hl" href="#still-up"[^>]*>.*?1 with a live page</span>', t, re.S)
     hist = section(t, "hist")
     assert hist.count('class="hbar-fill"') == 10 and 'width="100" height="8"' in hist
+    # the league: two thin lines on the log axis with a dot at the median, every number also in text
+    reg = section(t, "by-registrar")
+    assert reg.count('<span class="ttd-tick" data-t="') == 12            # in the column head, and once above the cards
+    assert "IANA 1479" in reg and '2<span class="ops-of"> / 3</span> <span class="ops-d">67%</span>' in reg
+    first, rep = pages_takedown.axis_pos(20.0), pages_takedown.axis_pos(5.5)
+    assert f'<path class="ttd-line" d="M0 5H{first}" ' in reg and f'<path class="ttd-dot" d="M{first} 5h.01" ' in reg
+    assert f'<path class="ttd-tail" d="M{first} 5H{pages_takedown.axis_pos(70.0)}" ' in reg
+    assert f'<path class="ttd-line is-rep" d="M0 13H{rep}" ' in reg and f'<path class="ttd-dot is-rep" d="M{rep} 13h.01" ' in reg
+    assert '20.0 h <span class="ops-d ops-d--m">p90 2.9 d</span>' in reg
+    assert '5.5 h <span class="ops-d ops-d--l">p90 5.5 h, 1 reported</span>' in reg and '1 <span class="ops-d">1 live</span>' in reg
+    # almost every group has a live page: the rows carry no mark, the numbers say it
+    assert "ops-row--problem" not in reg and "ops-mark" not in reg
+    # a league this short answers "who is fastest" itself: no line above it
+    assert "ttd-verdicts" not in t
+    asn = section(t, "by-as")
+    assert '<span class="ttd-name">AS13335 CLOUDFLARENET</span>' in asn
     still = section(t, "still-up")
-    assert "</span>live</span>" in still and "tone-red" in still and "8.3 d" in still
+    # up for more than 7 days: the one orange mark, and the cell says what it means
+    assert "</span>live</span>" in still and ('title="up for more than 7 days"><span class="ops-mark ops-mark--red" '
+                                              'aria-hidden="true">■</span>8.3 d</td>') in still
+    # registrar and network share a column; a live page resolves, so its DNS state is not repeated
+    assert "<th scope=\"col\">Registrar and network</th>" in still and "<th scope=\"col\">Hosting</th>" not in still
+    assert 'NameSilo <span class="ops-d">AS13335 CF</span>' in still and "DNS" not in still
+    assert '<tr data-href="/domain/5">' in still and "not reported" in still
     assert 'data-tabs' in t and 'href="#by-registrar"' in t and 'id="by-as"' in t
     assert XSS not in t and "&lt;script&gt;" in t and "No takedowns seen yet." in t
+
+
+def _takedown_client(monkeypatch, registrars=(), still_up=()):
+    async def fake_fetchone(sql, params=()):
+        return {"total": 0}
+
+    async def fake_fetchall(sql, params=()):
+        if "GROUP BY COALESCE" in sql:
+            return [dict(r) for r in registrars]
+        if "takedown_at IS NULL" in sql:
+            return [dict(r) for r in still_up]
+        return []
+    monkeypatch.setattr(pages_takedown, "fetchall", fake_fetchall)
+    monkeypatch.setattr(pages_takedown, "fetchone", fake_fetchone)
+    return client()
+
+
+def test_a_long_takedown_league_gets_its_answer_in_one_line(monkeypatch):
+    rows = [{"name": f"Registrar {i}" + (XSS if i == 11 else ""), "iana_id": i, "total": 5, "down": 3, "up": i, "live_now": 1,
+             "reported": 0, "med_first": float(i), "p90_first": 2.0 * i, "n_rep": 0} for i in range(1, 12)]
+    reg = section(_takedown_client(monkeypatch, rows).get("/takedown").text, "by-registrar")
+    line = reg[reg.index('<ul class="ttd-verdicts" aria-label="Registrars at a glance">'):reg.index("</ul>")]
+    # what each answer stands on is in the line itself, not in a tooltip a touch screen never shows
+    assert re.search(r'Fastest</span> <span class="ttd-verdict-name">Registrar 1</span> '
+                     r'<span class="muted">(?:60 min|1\.0 h) median, 3 of 5 taken down</span>', line)
+    assert "Slowest" in line and "Most still up" in line and "Registrar 11&lt;script&gt;" in line and XSS not in line
+    assert '<span class="muted">11 up, 1 live, 3 taken down</span>' in line and "title=" not in line
+    # eleven groups: ten on show, the link opens the rest
+    assert reg.count('class="ttd-name"') == 11 and 'href="#registrar-rows" data-show-all="registrar-rows">Show all 11 registrars</a>' in reg
+
+
+def test_still_up_says_the_dns_state_when_it_is_news(monkeypatch):
+    base = {"unicode_domain": None, "hostname": None, "brand_id": None, "registrar": None, "asn": None, "as_name": None,
+            "first_seen": NOW, "reported_at": None, "last_live_at": None, "enriched_at": None, "age_h": 5.0, "reported_h": None}
+    rows = [{**base, "id": 1, "registered_domain": "a.example", "dns_state": "resolves", "live_state": "live"},
+            {**base, "id": 2, "registered_domain": "b.example", "dns_state": "no_address", "live_state": "live"},
+            {**base, "id": 3, "registered_domain": "c.example", "dns_state": "resolves", "live_state": "down"},
+            {**base, "id": 4, "registered_domain": "d.example", "dns_state": None, "live_state": None}]
+    still = section(_takedown_client(monkeypatch, still_up=rows).get("/takedown").text, "still-up")
+    cells = [still.split(f'<tr data-href="/domain/{i}">')[1].split("</tr>")[0] for i in (1, 2, 3, 4)]
+    assert "DNS" not in cells[0] and "DNS no address" in cells[1] and "DNS resolves" in cells[2]
+    assert "DNS unknown" in cells[3] and "not checked" in cells[3]
+    assert "registrar unknown" in cells[0] and "network unknown" in cells[0] and "ops-mark" not in still   # five hours: not old

@@ -10,7 +10,8 @@
        <input data-filter-for="rows-id">                 hides rows that do not contain every word typed
        <input type="checkbox" data-filter-problems="rows-id">  keeps only <tr data-problem> rows
        <span data-filter-count="rows-id" aria-live="polite">   "Showing 3 of 120"
-     Rows keep their markup; hidden ones get .ops-hidden, so j/k skips them. */
+     Rows keep their markup; hidden ones get .ops-hidden, so j/k skips them. While a filter is on, the tbody has
+     .is-filtering: a list cut to its first ten rows (ops.css) then shows every match. */
   function setupFilter(id) {
     var body = document.getElementById(id);
     if (!body) { return; }
@@ -23,11 +24,15 @@
     var table = body.closest('table');
     var cols = table ? CC.$$('thead th', table).length || 1 : 1;
     var none = null;
+    var all = CC.$('[data-show-all="' + id + '"]');
 
     function apply() {
       var words = (input ? input.value : '').toLowerCase().split(/\s+/).filter(Boolean);
       var onlyProblems = !!(toggle && toggle.checked);
+      var on = words.length > 0 || onlyProblems;
       var shown = 0;
+      body.classList.toggle('is-filtering', on);
+      if (all) { all.hidden = on; }
       rows.forEach(function (tr, i) {
         var ok = (!onlyProblems || tr.hasAttribute('data-problem')) &&
           words.every(function (w) { return texts[i].indexOf(w) >= 0; });
@@ -44,7 +49,7 @@
         none = null;
       }
       if (count) {
-        count.textContent = (words.length || onlyProblems) ? 'Showing ' + shown + ' of ' + rows.length : '';
+        count.textContent = on ? 'Showing ' + shown + ' of ' + rows.length : '';
       }
     }
 
@@ -57,6 +62,31 @@
     }
     if (toggle) { toggle.addEventListener('change', apply); }
     apply();     // the browser may restore a typed filter on back/forward
+  }
+
+  /* "Show all 120 domains" under a list cut to its first ten rows: <a href="#rows-id" data-show-all="rows-id">. The link alone
+     works (ops.css shows every row of a :target); here it opens and closes the list in place, without moving the page. */
+  function setupShowAll(link) {
+    var body = document.getElementById(link.getAttribute('data-show-all'));
+    if (!body) { return; }
+    var text = link.textContent;
+
+    function set(open) {
+      body.classList.toggle('is-open', open);
+      body.classList.toggle('is-closed', !open);
+      link.setAttribute('aria-expanded', open ? 'true' : 'false');
+      link.textContent = open ? text.replace(/^Show all [\d,]+/, 'Show fewer') : text;
+    }
+    set(location.hash === link.getAttribute('href'));
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      var open = !body.classList.contains('is-open');
+      set(open);
+      if (!open) {     // the rows above the link are gone: keep the link in view
+        CC.$$('.is-cursor', body).forEach(function (tr) { tr.classList.remove('is-cursor'); });
+        link.scrollIntoView({ block: 'nearest' });
+      }
+    });
   }
 
   // "Copy link" for blocklist files: the full URL another device on your private network can subscribe to.
@@ -76,6 +106,7 @@
     CC.$$('[data-filter-for], [data-filter-problems]').forEach(function (el) {
       ids[el.getAttribute('data-filter-for') || el.getAttribute('data-filter-problems')] = true;
     });
+    CC.$$('[data-show-all]').forEach(setupShowAll);
     Object.keys(ids).forEach(setupFilter);
     setupCopyPath();
   });

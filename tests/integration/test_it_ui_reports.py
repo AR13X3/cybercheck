@@ -45,32 +45,55 @@ def test_queue_groups_reports_by_the_next_action(world, client):
     t = get(client, "/reports").text
     _no_inline_code(t)
     todo = t[t.index('id="todo"'):t.index('id="sending"')]
-    # three email drafts, each with channel, domain, recipient, the next step and its age
+    # three email drafts, each with channel, domain, recipient, its age and the button for the next step
     for ch in ("registrar_abuse", "hosting_abuse", "brand:commbank"):
         item = _item(todo, rep[ch]["id"])
-        assert "commbank-secure.top" in item and "created <time datetime=" in item
-        assert "Approve and send" in item                                   # SMTP is configured in ENV
+        assert "commbank-secure.top" in item and re.search(r'created </span><time datetime=', item)
+        assert re.search(r'class="btn btn--primary"[^>]*>Approve and send', item)         # SMTP is configured in ENV
     reg = _item(todo, rep["registrar_abuse"]["id"])
     assert "abuse@namesilo.com" in reg and 'action="/reports/%d/save"' % rep["registrar_abuse"]["id"] in reg
     assert 'formaction="/reports/%d/approve"' % rep["registrar_abuse"]["id"] in reg
     # three web forms, grouped under the domain, with the official link and copy buttons per field
     forms = todo[todo.index('id="forms"'):todo.index('id="failed"')]
-    assert forms.count('class="rq-group"') == 1 and "3 forms" in forms
+    assert forms.count('class="rq-item rq-group"') == 1 and '<span class="rq-go-l">File</span>' in forms
     sw = rep["scamwatch"]["id"]
     item = _item(forms, sw)
-    assert "https://forms.scamwatch.gov.au/report-a-scamwebsite/" in item and "File the web form" in item
+    assert "https://forms.scamwatch.gov.au/report-a-scamwebsite/" in item and "Paste each field, in order" in item
     assert f'data-copy-target="#f{sw}-1"' in item and 'href="https://login.commbank-secure.top' not in item
     # Netcraft went to the sending tab, not the to-do list
     nc = rep["netcraft"]["id"]
     assert f'id="r{nc}"' not in todo
     assert re.search(rf'<tr id="r{nc}">.*?queued.*?Send now', t, re.S)
-    assert re.search(r'<div class="n">3</div>'
-                     r'<div class="l">email drafts to approve', t)
-    assert re.search(r'<div class="n">1</div><div class="l">queued for sending', t)
-    # glass: the queue tiles carry an icon and "/ to do", the hourly rate limit is a gauge ring
-    assert re.search(r'<div class="l">email drafts to approve</div><svg class="ico kpi-ico"[^>]*><use href="#i-report"/>'
-                     r'</svg><span class="kpi-of">', t)
-    assert 'aria-label="Sends in the last hour: 0 of 10 (0%)"' in t
+    # the counts: each number once, on the tile that links to its list; three email drafts to approve, three web
+    # forms to file, and one report queued for sending on the Sending tab
+    def tile(label: str) -> int:
+        m = re.search(rf'<a class="kcard[^>]*>(?:(?!</a>).)*?{re.escape(label)}<(?:(?!</a>).)*?kcard-val">([\d,]+)<', t,
+                      re.S)
+        assert m, label
+        return int(m.group(1).replace(",", ""))
+    assert re.search(r'href="#sending"[^>]*>Sending <span class="tab-count">1</span></a>', t)
+    # "of the to-do": the To do tab counts everything that waits, the sum of the tiles (drafts, web forms, failed
+    # sends) and of the confirmed domains without reports, which say their number on their own list
+    tab = int(re.search(r'href="#todo"[^>]*>To do <span class="tab-count">(\d+)</span></a>', t).group(1))
+    unrep = re.search(r'id="unreported-h">Confirmed, not reported yet</h2>\s*<span class="panel-sub">(\d+) domains?,',
+                      todo)
+    unrep_n = int(unrep.group(1)) if unrep else 0
+    n = (tile("Email drafts"), tile("Web forms"), tile("Failed sends"), unrep_n)
+    assert n[0] == 3 and n[1] == 3 and tab == sum(n), (tab, n)
+    # those domains have no tile, so the line under the title says them; the ink button opens the first draft
+    head = t[t.index('class="page-head"'):t.index('class="kcards')]
+    said = re.search(r'<a href="#unreported">(\d+) confirmed domains?</a> ha(?:s|ve) no reports yet', head)
+    assert (int(said.group(1)) if said else 0) == unrep_n
+    first = re.search(r'<details class="rq-item" id="(r\d+)"', todo).group(1)
+    assert f'<a class="btn btn--primary" href="#{first}">Review the first draft</a>' in head
+    assert todo.count('<details class="rq-item" id=') == 3 and forms.count('<details class="rq-item rq-form" id=') == 3
+    # each email draft carries the report icon; the hourly limit is a line with a small bar on the Sending tab
+    for ch in ("registrar_abuse", "hosting_abuse", "brand:commbank"):
+        assert re.search(r'<svg class="ico rq-ico" aria-hidden="true"[^>]*><use href="#i-report"/></svg>',
+                         _item(todo, rep[ch]["id"], "</summary>"))
+    sending = t[t.index('id="sending"'):t.index('id="done"')]
+    assert re.search(r'<b>0 of 10</b> sends in the last hour\s*<svg class="meter[^>]* role="img" '
+                     r'aria-label="Sends in the last hour, of the hourly limit: 0%"', sending)
 
 
 def test_email_detail_next_step_and_evidence(world, client):
@@ -80,7 +103,7 @@ def test_email_detail_next_step_and_evidence(world, client):
     _no_inline_code(t)
     nxt = t[t.index('class="rq-next'):t.index('class="grid-aside')]
     assert "Approve and send" in nxt and f'form="draft-{rid}" formaction="/reports/{rid}/approve"' in nxt
-    ev = t[t.index('id="p-evidence-h"'):t.index('id="p-record-h"')]
+    ev = t[t.index('id="p-evidence-h"'):t.index('id="p-history-h"')]
     assert "AI phishing" in ev and "97%" in ev and "confirmed phishing" in ev and "a password" in ev
     assert '<span class="url">https://login.commbank-secure.top/' in ev
     assert 'href="https://login.commbank-secure.top' not in t           # reported URLs are never links
@@ -167,3 +190,59 @@ def test_every_report_renders_with_the_new_layout(world, client):
     assert t.count("<h1>") == 1 and ENV["SMTP_PASSWORD"] not in t
     ids = re.findall(r'\sid="([^"]+)"', t)
     assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
+
+
+def _form_fields(t: str, form_id: str) -> tuple[str, dict]:
+    """The action and the named inputs of one form on a page, as a browser would submit them."""
+    start = t.index(f'id="{form_id}"')
+    form = t[t.rindex("<form", 0, start):t.index("</form>", start)]
+    action = re.search(r'action="([^"]+)"', form).group(1)
+    fields = {}
+    for tag in re.findall(r"<input\b[^>]*>", form):
+        name = re.search(r'\sname="([^"]*)"', tag)
+        if name:
+            value = re.search(r'\svalue="([^"]*)"', tag)
+            fields[name.group(1)] = value.group(1) if value else ""
+    return action, fields
+
+
+def test_site_already_down_closes_the_report_through_its_reject_form(world, client):
+    # last in the module: it marks the phishing site taken down (and puts it back at the end)
+    rep = reports_of(client, world["phish"])
+    draft = rep["hosting_abuse"]
+    assert draft["status"] == "pending_review"
+    form = next(r for r in rep.values() if r["kind"] == "manual" and r["status"] == "pending_review")
+    sql(client, "UPDATE domains SET takedown_at = now() - interval '2 days' WHERE id = %s", (world["phish"],))
+    try:
+        rid = draft["id"]
+        t = get(client, f"/reports/{rid}").text
+        _no_inline_code(t)
+        nxt = t[t.index('class="rq-next'):t.index('class="grid-aside')]
+        # the next step closes it (not the ink button, asks first, key a) by submitting the Draft panel's own
+        # reject form; Save draft is no longer the next step: it is a white button in the draft
+        assert "Close this report" in nxt and "The site was already taken down" in nxt and "btn--primary" not in nxt
+        assert re.search(rf'<button type="submit" form="reject-{rid}" class="btn btn--danger" data-shortcut="a"[^>]*'
+                         r'data-confirm="Close this report\?"', nxt)
+        assert re.search(r'<button type="submit" class="btn"\s+data-shortcut="s"[^>]*>Save draft', t)
+        action, fields = _form_fields(t, f"reject-{rid}")
+        assert action == f"/reports/{rid}/reject"
+        assert fields == {"back": "detail", "note": "Site already taken down"}
+        # what the browser posts for that button: the existing route, the same-origin check, the reason recorded
+        bad = {"sec-fetch-site": "cross-site", "origin": "https://evil.example"}
+        assert post(client, action, fields, f"/reports/{rid}", headers=bad).status_code == 403
+        assert one(client, "SELECT status FROM reports WHERE id = %s", (rid,))["status"] == "pending_review"
+        assert redirect(post(client, action, fields, f"/reports/{rid}"), f"/reports/{rid}")["msg"] == "rejected"
+        r = one(client, "SELECT status, error FROM reports WHERE id = %s", (rid,))
+        assert r["status"] == "rejected" and r["error"] == f"rejected by {REVIEWER}: Site already taken down"
+        # a web form for the same site: the same step, the official form and Mark as done stay, as white buttons
+        t = get(client, f"/reports/{form['id']}").text
+        nxt = t[t.index('class="rq-next'):t.index('class="grid-aside')]
+        assert "Close this report" in nxt and "To file it anyway, use the web form below." in nxt
+        work = t[t.index('class="grid-aside'):t.index('id="p-evidence-h"')]
+        assert "btn--primary" not in work and "Mark as done" in work and "Open the official form" in work
+        # the queue says the same, and lists the open web form's reject form with the reason filled in
+        q = get(client, "/reports").text
+        item = _item(q, form["id"])
+        assert "Close it: site already down" in item and 'value="Site already taken down"' in item
+    finally:
+        sql(client, "UPDATE domains SET takedown_at = NULL WHERE id = %s", (world["phish"],))

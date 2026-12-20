@@ -1,7 +1,9 @@
 """Dashboard page /reports: the human side of reporting (cybercheck/reporting/, worker job "report").
 
-- Mode banner: REPORTING_MODE, the auto-report threshold, the rate limit, the sandbox verification
-  file, and every channel that is off with the reason.
+- A to-do list: email drafts, web forms, failed sends, confirmed domains without reports, each with its
+  next step; setup facts that change the work as one line (setup_issues), in full on the Setup tab:
+  REPORTING_MODE, the auto-report threshold, the rate limit, the sandbox verification file, and every
+  channel that is off with the reason.
 - Email drafts (registrar, hosting provider, the brand's verified mailbox): edit, then approve (sent by
   the worker over SMTP, inside the rate limit) or send from your own mail client (mailto link and
   copyable text) and mark as sent. Reject.
@@ -16,7 +18,7 @@ never mark it safe, and never turn a reported URL into a link. Nothing here cont
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Form, HTTPException, Request
@@ -74,6 +76,7 @@ SELECT count(*) FILTER (WHERE status = 'pending_review' AND kind = 'email') AS d
        count(*) FILTER (WHERE status = 'sent') AS sent,
        count(*) FILTER (WHERE status = 'sent' AND sent_at > now() - interval '24 hours') AS sent_24h,
        count(*) FILTER (WHERE status = 'failed') AS failed,
+       count(*) FILTER (WHERE status IN ('rejected', 'skipped')) AS closed,
        count(DISTINCT domain_id) FILTER (WHERE status = 'sent') AS domains_reported
 FROM reports
 """
@@ -239,7 +242,7 @@ def view(row: dict) -> dict:
         live = texts.contact_warning(r["to"], {"registered_domain": r.get("registered_domain")})
         r["to_warning"] = live or ("" if r["to"] else (p.get("to_warning") or ""))
         r["mailto"] = None if live else mailto_link(r["to"], r["subject"], r["body"])
-        r["ai_note"] = {"used": "written by the AI from the facts below, then checked by you",
+        r["ai_note"] = {"used": "written by the AI from the evidence, then checked by you",
                         "pending": "AI draft pending; this is the template text",
                         "unavailable": "template text (AI unavailable)",
                         "edited": "edited by a reviewer",
@@ -272,25 +275,33 @@ def banner(cfg, sandbox) -> dict:
 
 MAILTO_SOFT_MAX = 1800      # longer mailto bodies are cut by some mail clients: the page suggests copying instead
 EVIDENCE_URLS = 5
-_TONE_GLYPH = {"teal": "●", "amber": "▲", "red": "■", "muted": "○"}
+# tone slots (app.css): teal = in motion (queued, sending), green = done, amber = waits for you, red = failed,
+# muted = closed
+_TONE_GLYPH = {"teal": "●", "green": "✓", "amber": "▲", "red": "■", "muted": "○"}
 
 
-def _step(action, tone, title, text):
-    return {"action": action, "tone": tone, "glyph": _TONE_GLYPH.get(tone, "○"), "title": title, "text": text}
+# the reason prefilled in the reject form's note field when the step is to close a report for a site that is gone
+SITE_DOWN_REASON = "Site already taken down"
+
+
+def _step(action, tone, title, text, reason=""):
+    return {"action": action, "tone": tone, "glyph": _TONE_GLYPH.get(tone, "○"), "title": title, "text": text,
+            "reason": reason}
 
 
 def next_step(r: dict, cfg) -> dict:
     """What the reviewer should do next with one report (a view() row): the primary button on the detail page
     and the hint on the queue. action is one of approve | mailto | save | done | retry | reject | domain | None.
+    reason: the text prefilled in the reject form's (optional) note when the step is to close the report.
     It only chooses which existing button to highlight: the POST routes still decide what is allowed."""
     kind, status = r.get("kind"), r.get("status")
     confirmed, closed = bool(r.get("confirmed")), bool(r.get("closed_domain"))
     error = clean_line(r.get("error"), 300)
     if status == "sent":
         if r.get("takedown_at"):
-            return _step(None, "teal", "Taken down", "The site is gone. Nothing to do.")
-        return _step(None, "teal", "Sent", "Nothing to do. CyberCheck keeps checking the site and records the "
-                                           "takedown when it happens.")
+            return _step(None, "green", "Taken down", "The site is gone. Nothing to do.")
+        return _step(None, "green", "Sent", "Nothing to do. CyberCheck keeps checking the site and records the "
+                                            "takedown when it happens.")
     if status == "sending":
         return _step(None, "teal", "Sending now", "The worker is delivering it. Nothing to do.")
     if status == "rejected":
@@ -309,7 +320,13 @@ def next_step(r: dict, cfg) -> dict:
     if closed:
         label = "false positive" if r.get("domain_status") == "false_positive" else "benign"
         return _step("reject", "muted", "Close this report",
-                     f"The domain is marked {label}, so nothing is sent. Reject this report to close it.")
+                     f"The domain is marked {label}, so nothing is sent. Close the report.")
+    # a draft or web form for a site that is already gone: closing it is the step (sending stays possible below;
+    # the detail page's note under this text says when the site went)
+    if r.get("takedown_at") and kind in ("email", "manual"):
+        return _step("reject", "green", "Close this report",
+                     f"Nothing needs {'sending' if kind == 'email' else 'filing'} any more. Close it with the reason "
+                     "filled in.", SITE_DOWN_REASON)
     if not confirmed:
         return _step("domain", "amber", "Confirm the domain first",
                      "The domain is no longer confirmed by a reviewer, so this report cannot be sent. Confirm it "
@@ -345,6 +362,19 @@ def _strings(values) -> list[str]:
     return [v for v in (values or []) if isinstance(v, str) and v.strip()]
 
 
+def brand_name(brand_id) -> str:
+    """The watchlist's display name for a brand id ("gov_au_generic" -> "Australian government (generic)"),
+    or the id itself when the watchlist does not know it (or cannot be loaded)."""
+    if not brand_id:
+        return ""
+    try:
+        from ..scoring import default_watchlist           # cached; imported here to keep this module light
+        b = default_watchlist().brands.get(brand_id)
+        return getattr(b, "name", None) or str(brand_id)
+    except Exception:                                    # noqa: BLE001 - a label must never break the page
+        return str(brand_id)
+
+
 def evidence_view(r: dict) -> dict:
     """The evidence summary on the detail page, from the report's stored facts and the domain row. Every
     value here is shown as text (URLs too: never as links)."""
@@ -356,9 +386,12 @@ def evidence_view(r: dict) -> dict:
             label = str(f.get("label") or "").lower()
             if ("url" in label or "link" in label) and isinstance(f.get("value"), str):
                 urls += [u.strip() for u in f["value"].splitlines() if u.strip()]
-    hosting = " ".join(x for x in (clean_line(facts.get("as_name") or r.get("as_name"), 120),
-                                    f"({clean_line(facts.get('ip_country') or r.get('ip_country'), 8)})"
-                                    if (facts.get("ip_country") or r.get("ip_country")) else "") if x)
+    as_name = clean_line(facts.get("as_name") or r.get("as_name"), 120)
+    country = clean_line(facts.get("ip_country") or r.get("ip_country"), 8)
+    # "AS-VULTR - The Constant Company, LLC, US" already names its country: do not repeat it as "(US)"
+    if country and as_name.upper().rstrip(". ").endswith(", " + country.upper()):
+        country = ""
+    hosting = " ".join(x for x in (as_name, f"({country})" if country else "") if x)
     return {
         "urls": urls[:EVIDENCE_URLS], "more_urls": max(0, len(urls) - EVIDENCE_URLS),
         "asks_for": _strings(facts.get("asks_for")),
@@ -368,8 +401,8 @@ def evidence_view(r: dict) -> dict:
         "ips": _strings(facts.get("ips"))[:5],
         "page_seen": clean_line(facts.get("page_seen"), 40),
         "page_profile": clean_line(facts.get("page_profile"), 20),
-        "egress_country": clean_line(facts.get("egress_country"), 8),
-        "brand": clean_line(facts.get("brand") or p.get("brand") or r.get("brand_id"), 80),
+        "egress_country": clean_line(facts.get("egress_country"), 40),
+        "brand": clean_line(facts.get("brand") or p.get("brand") or brand_name(r.get("brand_id")), 80),
         "page_id": p.get("page_id") if r.get("screenshot_url") and isinstance(p.get("page_id"), int) else None,
     }
 
@@ -396,9 +429,111 @@ def queue_counts(summary: dict, lists: dict, unreported: list) -> dict:
     n = {k: int(summary.get(k) or 0) for k in ("drafts", "manual", "queued", "sent", "sent_24h", "failed",
                                                 "domains_reported")}
     n["unreported"] = len(unreported or [])
-    n["closed"] = len(lists.get("closed") or [])
+    n["closed"] = max(int(summary.get("closed") or 0), len(lists.get("closed") or []))
     n["todo"] = n["drafts"] + n["manual"] + n["failed"] + n["unreported"]
     return n
+
+
+def live_first(rows: list[dict]) -> list[dict]:
+    """Queue order, but reports for sites that are still up before those whose site is already taken down (a
+    report for a site that is gone matters less). Stable: the SQL order holds inside each part."""
+    return sorted(rows, key=lambda r: bool(r.get("takedown_at")))
+
+
+def manual_groups(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Web forms grouped by domain (they are filed one domain at a time), in queue order, live sites first."""
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(r.get("registered_domain") or "", []).append(r)
+    return sorted(groups.items(), key=lambda kv: bool(kv[1][0].get("takedown_at")))
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def _issue(tone: str, icon: str, text: str) -> dict:
+    return {"tone": tone, "icon": icon, "text": text}
+
+
+def setup_issues(cfg, sandbox, used: int, paused: dict, job: dict) -> list[dict]:
+    """The few setup facts that change the reviewer's work right now, for the one-line notice above the queue
+    (each is explained in full on the Setup tab). tone: red (broken) | amber (something is off) | muted (a
+    choice that changes how you send). Worst first; empty when there is nothing to say."""
+    out = []
+    if (job or {}).get("last_run") and (job or {}).get("ok") is False:
+        out.append(_issue("red", "danger", "the report worker's last run failed"))
+    if cfg.mode == "off":
+        out.append(_issue("amber", "pause", "reporting is off, so the worker creates and sends nothing"))
+    elif cfg.mode == "auto" and not getattr(sandbox, "ok", False):
+        out.append(_issue("amber", "alert", "automatic reports wait: the sandbox verification is not valid"))
+    if not cfg.reporter_email:
+        out.append(_issue("amber", "alert", "REPORTER_EMAIL is not set, so Netcraft reports are off"))
+    if cfg.rate_per_hour <= 0:
+        out.append(_issue("amber", "clock", "the hourly send limit is 0, so nothing is sent"))
+    elif used >= cfg.rate_per_hour:
+        out.append(_issue("amber", "clock", f"the hourly send limit is reached ({used} of {cfg.rate_per_hour}): "
+                                            "queued reports wait"))
+    if paused:
+        out.append(_issue("amber", "pause", _plural(len(paused), "channel") + " paused after HTTP 429"))
+    if cfg.mode == "auto" and getattr(sandbox, "ok", False):
+        out.append(_issue("muted", "send", "automatic mode is on: unreviewed domains with strong evidence are reported "
+                                           "without you"))
+    if not cfg.smtp:
+        out.append(_issue("muted", "report", "SMTP is off, so you send email drafts from your mail client"))
+    return out
+
+
+VIA_TEXT = {"api": "via API", "smtp": "via SMTP", "manual": "by hand"}
+
+
+def _via(via) -> str:
+    return VIA_TEXT.get(via, f"via {clean_line(via, 20)}" if via else "")
+
+
+def _event(at, title: str, detail: str = "", tone: str = "muted", result: str | None = None) -> dict:
+    return {"at": aware(at) if isinstance(at, datetime) else None, "title": title, "detail": detail, "tone": tone,
+            "result": result}
+
+
+def history(r: dict, attempts) -> list[dict]:
+    """What happened to one report, oldest first: created, edited, reviewed, each delivery attempt, sent, taken
+    down. From the report row and its report_attempts; every text is one clean line (shown escaped)."""
+    p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+    status, kind = r.get("status"), r.get("kind")
+    out = []
+    made = ", ".join(x for x in (f"by {clean_line(p.get('created_by'), 80)}" if p.get("created_by") else "",
+                                 f"trigger {clean_line(p.get('trigger'), 40)}" if p.get("trigger") else "") if x)
+    out.append(_event(r.get("created_at"), "Created" + (" automatically" if r.get("auto") else ""), made))
+    edited = _parse_ts(p.get("edited_at"))
+    if edited:
+        out.append(_event(edited, "Draft edited",
+                          f"by {clean_line(p.get('edited_by'), 80)}" if p.get("edited_by") else ""))
+    by = clean_line(r.get("reviewed_by"), 80)
+    if status == "rejected":
+        out.append(_event(r.get("reviewed_at") or r.get("updated_at"), "Rejected", clean_line(r.get("error"), 300)))
+    elif by and r.get("reviewed_at") and not (status == "sent" and r.get("sent_via") == "manual"):
+        out.append(_event(r["reviewed_at"], "Approved for sending", f"by {by}", "teal"))
+    for a in attempts or ():
+        bits = [_via(a.get("via")), f"HTTP {a['http_status']}" if a.get("http_status") else "",
+                clean_line(a.get("error"), 300)]
+        ok = a.get("ok")
+        out.append(_event(a.get("at"), "Delivery attempt", ", ".join(b for b in bits if b),
+                          "green" if ok else ("red" if ok is False else "teal"),
+                          "ok" if ok else ("failed" if ok is False else "in flight")))
+    if status == "skipped":
+        out.append(_event(r.get("updated_at"), "Skipped", clean_line(r.get("error"), 300)))
+    if status == "sent" and r.get("sent_at"):
+        who = clean_line(r.get("sent_by"), 80)
+        if r.get("sent_via") == "manual":
+            title = "Marked as done" if kind == "manual" else "Marked as sent"
+            out.append(_event(r["sent_at"], title, f"by {who}" if who else "", "green"))
+        else:
+            out.append(_event(r["sent_at"], "Sent", _via(r.get("sent_via")), "green"))
+    if r.get("takedown_at"):
+        out.append(_event(r["takedown_at"], "Site taken down", "CyberCheck saw the site go", "green"))
+    far = datetime.max.replace(tzinfo=UTC)
+    return sorted(out, key=lambda e: e["at"] or far)
 
 
 # ---- pages -----------------------------------------------------------------------------------------
@@ -435,12 +570,19 @@ async def reports_page(request: Request, msg: str = ""):
         for r in rows:
             r["step"] = next_step(r, cfg)
             r["next_try"] = until_text(r.get("next_attempt_at"), now)
+    for r in lists["drafts"] + lists["manual"]:
+        r["ev"] = evidence_view(r)          # the evidence beside each draft and web form on the queue
+    counts = queue_counts(summary, lists, unreported)
+    counts["closed_capped"] = counts["closed"] > len(lists["closed"])      # the list stops at its limit and says so
+    # confirmed domains without reports show the brand by name, as the evidence does
+    unreported = [dict(d, brand=brand_name(d.get("brand_id"))) for d in unreported]
+    lists["drafts"] = live_first(lists["drafts"])
     return _templates.TemplateResponse(request, "reports_index.html", {
         "cfg": cfg, "sandbox": sandbox, "banner": banner(cfg, sandbox), "summary": summary, "used": used,
         "lists": lists, "per_channel": per_channel, "unreported": unreported, "paused": paused, "job": job,
         "not_used": channels.NOT_USED, "message": MESSAGES.get(msg), "message_tone": MESSAGE_TONES.get(msg, "info"),
-        "limit": LIST_LIMIT, "counts": queue_counts(summary, lists, unreported),
-        "mailto_soft_max": MAILTO_SOFT_MAX})
+        "counts": counts, "manual_groups": manual_groups(lists["manual"]),
+        "issues": setup_issues(cfg, sandbox, used, paused, job), "mailto_soft_max": MAILTO_SOFT_MAX})
 
 
 async def report_detail(request: Request, report_id: int, msg: str = ""):
@@ -458,7 +600,7 @@ async def report_detail(request: Request, report_id: int, msg: str = ""):
     return _templates.TemplateResponse(request, "reports_detail.html", {
         "r": r, "cfg": cfg, "attempts": attempts, "payload": payload, "message": MESSAGES.get(msg),
         "message_tone": MESSAGE_TONES.get(msg, "info"), "evidence": evidence_view(r),
-        "mailto_soft_max": MAILTO_SOFT_MAX,
+        "mailto_soft_max": MAILTO_SOFT_MAX, "history": history(r, attempts),
         "template_body": r["payload"].get("template_body") or "", "ai_body": r["payload"].get("ai_body") or ""})
 
 

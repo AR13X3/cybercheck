@@ -1,11 +1,12 @@
-"""The overview page ("/"): the threat terrain, gauges, pipeline grid, AI verdict tiles and the live hit feed.
+"""The overview page ("/"): KPI cards, the threat terrain, hits by brand, AI verdict tiles, the pipeline grid and the
+live hit feed.
 
 Routes (all GET, read-only):
 - "/"                    the overview. It replaces app.py's "/" route in place (register() below), with the same
                          template contract plus a `live` dict, so app.py's own handler still renders the page if
                          this module is ever left out (the template degrades to the numbers and the feed).
 - /live/list             the list behind every number on the overview (LIST_TEMPLATE below).
-- /api/live/summary      KPI and gauge values, polled by static/overview.js.
+- /api/live/summary      the KPI cards' values, polled by static/overview.js.
 - /api/live/terrain      the threat terrain: hits by first-seen time and domain-name score, kernel-smoothed, over
                          the certificate rate, plus the notable domains to pin on it (overview.js draws it).
 - /api/live/pipeline     domains per pipeline stage and time bucket (seen, scored, live, judged, confirmed, ...).
@@ -21,6 +22,7 @@ import logging
 import math
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -56,7 +58,7 @@ LEVELS = "0123456789abcdefghijklmnopqrstuvwxyz"    # terrain intensity, one char
 # larger: the blobs come out round on screen, not as vertical streaks.
 KERNEL_SIGMA = (5.0, 1.3)
 KERNEL_RADIUS = (13, 3)
-HITS_SCALE = 2.5                                   # density (hits) at which the terrain is ~63 % bright
+HITS_SCALE = 2.5                                   # density (hits) at which the terrain is ~63 % dark
 MARKS_LIMIT = 16
 TERRAIN_TTL_S = 20.0
 
@@ -196,7 +198,7 @@ GROUP BY GROUPING SETS ((1, 2), (1))
 # ---- pure helpers (unit-tested without a database) ---------------------------------------------------------
 
 def iso_minute(ts: datetime) -> str:
-    """A minute as the compact UTC text the heatmap and /live/list use: 2026-11-16T14:05Z."""
+    """A minute as the compact UTC text the terrain and /live/list use: 2026-11-16T14:05Z."""
     return ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
 
 
@@ -251,41 +253,16 @@ def recent_minutes(cert_rows, hit_rows, end: datetime, n: int = HEAT_RECENT_MIN)
 
 
 def brand_bars(rows, names: dict | None = None) -> list[dict]:
-    """Top brands as bar segments in a 0-100 viewBox (SVG attributes, never style=): the longest bar is 100."""
+    """Top brands with their hits by tier, names filled in, in the query's order (most hits first)."""
     names = names or {}
     rows = [dict(r) for r in rows or ()]
-    top = max((int(r.get("n") or 0) for r in rows), default=0)
     out = []
     for r in rows:
         n = int(r.get("n") or 0)
         hi, rv, wa = (int(r.get(k) or 0) for k in ("high", "review", "watch"))
-        scale = 100.0 / top if top else 0
-        w_hi, w_rv, w_wa = round(hi * scale, 2), round(rv * scale, 2), round(wa * scale, 2)
         out.append({"brand_id": r.get("brand_id"), "name": names.get(r.get("brand_id")) or r.get("brand_id"),
-                    "n": n, "high": hi, "review": rv, "watch": wa,
-                    "segs": [s for s in (("high", 0, w_hi), ("review", w_hi, w_rv), ("watch", w_hi + w_rv, w_wa))
-                             if s[2] > 0]})
+                    "n": n, "high": hi, "review": rv, "watch": wa})
     return out
-
-
-def verdict_mix(rows) -> dict:
-    """AI verdict counts in display order, with x/width in a 0-100 viewBox for one stacked bar."""
-    counts = {}
-    for r in rows or ():
-        v = r.get("verdict") or "none"
-        v = v if v in VERDICT_KEYS else "error"
-        counts[v] = counts.get(v, 0) + int(r.get("n") or 0)
-    total = sum(counts.values())
-    items, x = [], 0.0
-    for key, label, tone, glyph in VERDICTS:
-        n = counts.get(key, 0)
-        w = round(100.0 * n / total, 2) if total else 0
-        pct = round(100.0 * n / total) if total else 0
-        items.append({"key": key, "label": label, "tone": tone, "glyph": glyph, "n": n, "pct": pct,
-                      "x": round(x, 2), "w": w})
-        x += w
-    judged = total - counts.get("none", 0)
-    return {"parts": items, "total": total, "judged": judged}
 
 
 def kpi_values(row: dict | None) -> dict:
@@ -487,8 +464,9 @@ def bucket_label(view: dict, b: int) -> str:
 
 def pipeline(view: dict, ter: dict, event_rows) -> dict:
     """Domains per pipeline stage and bucket for ui.dot_grid: rows Seen in CT .. Taken down, one dot a bucket
-    sized by its share of the row's busiest bucket, an empty ring for buckets still in the future, and markers on
-    buckets with an AI phishing verdict (danger) or a takedown (protected)."""
+    sized by its share of the row's busiest bucket, an empty ring for buckets still in the future, and a
+    marker on the bucket where the AI found the most phishing (danger; the latest of equals) and on every takedown
+    (protected). Each AI judged dot's title has its own phishing count."""
     nb, now_b = view["buckets"], view["now_bucket"]
     series = {"ct": [b["certs"] for b in ter["buckets"]], "scored": [b["hits"] for b in ter["buckets"]]}
     totals = {"ct": ter["total"]["certs"], "scored": ter["total"]["hits"]}
@@ -507,6 +485,7 @@ def pipeline(view: dict, ter: dict, event_rows) -> dict:
             series[stage][int(col)] += _n(r.get("n"))
             if stage == "ai_verdict":
                 phishing[int(col)] += _n(r.get("phishing"))
+    worst = max(range(nb), key=lambda b: (phishing[b], b), default=0)
     rows = []
     for key, label, noun in STAGES:
         vals = series[key]
@@ -520,7 +499,7 @@ def pipeline(view: dict, ter: dict, event_rows) -> dict:
             marker = None
             extra = ""
             if key == "ai_verdict" and phishing[b]:
-                marker, extra = "danger", f", {phishing[b]:,} phishing"
+                marker, extra = ("danger" if b == worst else None), f", {phishing[b]:,} phishing"
             elif key == "taken_down" and v:
                 marker = "protected"
             cells.append({"level": level, "marker": marker, "title": f"{bucket_label(view, b)}: {v:,} {noun}{extra}"})
@@ -617,6 +596,41 @@ def list_filters(show: str = "", tier: str = "", verdict: str = "", brand: str =
     return title, " AND ".join(where) or "true", params, order, applied
 
 
+# /live/list's own switches: change the tier or the time frame and keep every other filter. The choices are fixed;
+# the other values come from list_filters' `applied` (already validated and cleaned) and travel url-encoded.
+LIST_TIER_CHOICES = [("", "All tiers"), ("flagged", "Review and high"), ("high", "High"), ("review", "Review")]
+LIST_WINDOW_CHOICES = [("", "All time"), ("6h", "6 h"), ("24h", "24 h"), ("7d", "7 d"), ("30d", "30 d")]
+LIST_KEYS = ("show", "tier", "verdict", "brand", "window", "at", "hour")
+# an empty windowed list offers the next wider window: (window, button text)
+LIST_WIDER = {"6h": ("24h", "Show the last 24 hours"), "24h": ("7d", "Show the last 7 days"),
+              "7d": ("30d", "Show the last 30 days")}
+
+
+def list_href(applied: dict, **change) -> str:
+    """/live/list with the applied filters, some of them changed ("" drops one), in a fixed parameter order."""
+    q = {**applied, **change}
+    pairs = [(k, q[k]) for k in LIST_KEYS if q.get(k)]
+    return "/live/list" + ("?" + urlencode(pairs) if pairs else "")
+
+
+def list_controls(applied: dict) -> dict:
+    """The list page's tier and time switches (segmented links; the current one is list_href(applied)) and its
+    way out to /domains (that brand's domains when the list is about one brand). A list pinned to one minute or
+    hour (from the terrain or the pipeline table) gets no time switch: its frame is the point. An empty list
+    offers the next wider window (`wider`), else the way back to the overview."""
+    here = list_href(applied)
+    out = {"here": here, "tiers": [(list_href(applied, tier=v), label) for v, label in LIST_TIER_CHOICES],
+           "windows": None}
+    if not applied.get("at") and not applied.get("hour"):
+        out["windows"] = [(list_href(applied, window=v), label) for v, label in LIST_WINDOW_CHOICES]
+    wider = LIST_WIDER.get(applied.get("window"))
+    out["wider"] = (list_href(applied, window=wider[0]), wider[1]) if wider else ("/", "Back to the overview")
+    brand = applied.get("brand")
+    out["more"] = (("/domains?" + urlencode({"brand": brand}), f"All {brand} domains") if brand
+                   else ("/domains", "Search all domains"))
+    return out
+
+
 def _brand_names() -> dict:
     try:
         from ..scoring import default_watchlist
@@ -682,11 +696,12 @@ def terrain_svg(ter: dict, cols_out: int = 48, pitch: int = 10) -> dict:
 
     def y_of(score):
         return round(h - (score_row(score) + 0.5) * pitch, 1)
-    bands = [(y_of(ter["high_at"]) - pitch / 2, f"high {ter['high_at']}+"),
-             (y_of(ter["review_at"]) - pitch / 2, f"review {ter['review_at']}+")]
-    # place the marks (r = 9) clear of the band labels and of each other: nudge up or down, else leave one out
-    # (the list under the terrain and /live/list still have every domain)
-    blocked = [(0, y - 15, 56, y + 2) for y, _ in bands]
+    bands = [(y_of(ter["high_at"]) - pitch / 2, f"High {ter['high_at']}+"),
+             (y_of(ter["review_at"]) - pitch / 2, f"Review {ter['review_at']}+")]
+    # each label sits in a small chip centred on its band line (x 3 .. 3 + chip_w, y +- 7); the marks (r = 9) keep
+    # clear of the chips and of each other: nudge up or down, else leave one out (/live/list still has them all)
+    chip_w = 58
+    blocked = [(0, y - 9, chip_w + 6, y + 9) for y, _ in bands]
     marks, placed = [], []
     for m in ter["marks"]:
         cx, cy0 = round(m["x"] * w, 1), y_of(m["score"])
@@ -702,7 +717,7 @@ def terrain_svg(ter: dict, cols_out: int = 48, pitch: int = 10) -> dict:
             marks.append({**m, "cx": cx, "cy": round(cy, 1)})
             break
     now_x = round((ter["now_col"] + 1) / g * pitch, 1)
-    return {"w": w, "h": h, "dots": dots, "marks": marks, "now_x": min(w, now_x), "bands": bands}
+    return {"w": w, "h": h, "dots": dots, "marks": marks, "now_x": min(w, now_x), "bands": bands, "chip_w": chip_w}
 
 
 async def overview_data(window: str = DEFAULT_WINDOW) -> dict:
@@ -721,8 +736,7 @@ async def overview_data(window: str = DEFAULT_WINDOW) -> dict:
     return {"stats": stats, "rows": rows, "live": {
         "k": k, "view": view, "ter": ter, "pipe": pipe, "svg": terrain_svg(ter),
         "brands": brand_bars(brands, _brand_names()), "tiles": verdict_tiles(verdicts),
-        "window": window, "window_label": view["label"], "views": VIEWS,
-        "presets": {key: v[3] for key, v in PRESETS.items()}}}
+        "window": window, "window_label": view["label"]}}
 
 
 def _jsonable(v):
@@ -737,33 +751,51 @@ async def overview_page(request: Request, window: str = DEFAULT_WINDOW):
 
 
 # The list page behind the overview's numbers. Kept here (not in templates/) so this module stays self-contained;
-# it uses only base.html and the _ui.html macros. No inline style, script or handlers (CSP).
+# it uses base.html, the _ui.html macros and overview.css. No inline style, script or handlers (CSP).
+# Under 900 px the table becomes compact cards (laid out by overview.css, like the /domains cards): the
+# domain with its scores, then tier, brand and time, then what is known (page, AI, decision).
 LIST_TEMPLATE = """{% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% block title %}CyberCheck · {{ title }}{% endblock %}
 {% block page_id %}live-list{% endblock %}
+{% block body_class %}page-live-list{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('overview.css') }}">{% endblock %}
 {% block body %}
-{% call ui.page_head(title, sub=sub, back="/", back_label="the overview") %}
-  {{ ui.link_button("Filter all domains", "/domains", kind="quiet") }}
+{% call ui.page_head(title, sub=sub, back="/", back_label="the overview", icon="overview") %}
+  {{ ui.link_button(ctl.more[1], ctl.more[0]) }}
 {% endcall %}
-{% call ui.table(["Seen", "Tier", ("Score", "num"), "Hostname", "Brand", "Checks", "Decision"], label=title, id="rows",
-                 tall=True, rows=True) %}
+<div class="ll-bar">
+  {{ ui.segmented(ctl.tiers, active=ctl.here, label="Tier") }}
+  {% if ctl.windows %}{{ ui.segmented(ctl.windows, active=ctl.here, label="First seen") }}{% endif %}
+</div>
+{#- the score column holds the domain-name score (muted) and, once page and AI evidence are in, the combined score
+    (strong) after a slash, as on the overview's feed: its head says so, so "62 / 70" never reads as "62 out of 70".
+    A card has no column head, so overview.css names its numbers: "score 45", then "100 name 75" -#}
+{% call ui.table(["Seen", "Tier", ("Score / combined", "num"), "Domain", "Brand", "Page, AI and decision"], label=title,
+                 id="rows", tall=True, rows=True, class_="ll-table") %}
   {%- for r in rows %}
   {%- set host = r.hostnames[0] if r.hostnames else r.registered_domain %}
   <tr data-href="/domain/{{ r.id }}">
-    <td class="nowrap">{{ ui.ago(r.first_seen) }}</td>
-    <td>{{ ui.tier_pill(r.tier) }}</td>
-    <td class="num">{{ r.score }}{% if r.final_score is not none %} <span class="muted">/ {{ r.final_score }}</span>{% endif %}</td>
-    <td>{{ ui.dom(host, r.unicode_domain, "/domain/" ~ r.id) }}</td>
-    <td>{{ r.brand_id or "-" }}</td>
-    <td>{% if r.live_state and r.live_state != "unknown" %}{{ ui.live_pill(r.live_state) }} {% endif %}{% if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif %}</td>
-    <td>{{ ui.status_pill(r.status) }}</td>
+    <td class="nowrap ll-seen">{{ ui.ago(r.first_seen) }}</td>
+    <td class="ll-tier">{{ ui.tier_pill(r.tier) }}</td>
+    <td class="num ll-score"><span class="sc-name">{{ r.score }}</span>{% if r.final_score is not none %} <span class="sc-final"><span class="sc-sep" aria-hidden="true">/ </span><span class="visually-hidden">combined </span>{{ r.final_score }}</span>{% endif %}</td>
+    <td class="card-title">{{ ui.dom(host, r.unicode_domain, "/domain/" ~ r.id) }}</td>
+    <td class="ll-brand">{{ r.brand_id or "-" }}</td>
+    <td class="ll-checks">
+      {%- if (r.live_state and r.live_state != "unknown") or r.ai_verdict or (r.status and r.status != "open") -%}
+      <span class="ll-pills">
+        {%- if r.live_state and r.live_state != "unknown" %}{{ ui.live_pill(r.live_state) }}{% endif -%}
+        {%- if r.ai_verdict %}{{ ui.verdict_pill(r.ai_verdict, r.ai_confidence) }}{% endif -%}
+        {%- if r.status and r.status != "open" %}{{ ui.status_pill(r.status) }}{% endif -%}
+      </span>
+      {%- endif -%}
+    </td>
   </tr>
   {%- else %}
-  {{ ui.empty_row(7, "Nothing matches this list right now.", "/", "Back to the overview") }}
+  {{ ui.empty_row(6, "Nothing matches this list right now.", ctl.wider[0], ctl.wider[1]) }}
   {%- endfor %}
 {% endcall %}
-{% if total > rows | length %}<p class="muted">Showing the first {{ "{:,}".format(rows | length) }} of {{ "{:,}".format(total) }}. Use All domains to search and page through the rest.</p>{% endif %}
+{% if total > rows | length %}<p class="ll-note">Showing the first {{ "{:,}".format(rows | length) }} of {{ "{:,}".format(total) }}. Narrow the list with the switches above, or search all domains.</p>{% endif %}
 {% endblock %}
 """
 _list_template = None
@@ -771,7 +803,7 @@ _list_template = None
 
 async def live_list(request: Request, show: str = "", tier: str = "", verdict: str = "", brand: str = "",
                     window: str = "", at: str = "", hour: str = ""):
-    title, where, params, order, _applied = list_filters(show, tier, verdict, brand, window, at, hour)
+    title, where, params, order, applied = list_filters(show, tier, verdict, brand, window, at, hour)
     p = await db.pool()
     async with p.connection() as conn:
         total = await _one(conn, f"SELECT count(*) AS n FROM domains WHERE {where}", params)
@@ -780,12 +812,13 @@ async def live_list(request: Request, show: str = "", tier: str = "", verdict: s
     why = PRESETS[show][3] if show in PRESETS else None
     count = f"{n:,} {'domain' if n == 1 else 'domains'}"
     sub = f"{count}: {why}." if why else f"{count}."
-    html = _list_template.render(request=request, rows=rows, title=title, sub=sub, total=n)
+    html = _list_template.render(request=request, rows=rows, title=title, sub=sub, total=n,
+                                 ctl=list_controls(applied))
     return HTMLResponse(html)
 
 
 async def api_summary():
-    """KPI values and the newest heatmap minutes for overview.js (every 30 s). No-store."""
+    """KPI values and the newest terrain minutes for overview.js (every 30 s). No-store."""
     p = await db.pool()
     async with p.connection() as conn:
         k = kpi_values(await _one(conn, KPI_SQL))
@@ -801,7 +834,7 @@ async def api_summary():
 
 
 async def api_minute(at: str = ""):
-    """One heatmap minute: its certificate count and the hits first seen in it (all tiers, best first)."""
+    """One minute of the terrain: its certificate count and the hits first seen in it (all tiers, best first)."""
     minute = parse_minute(at)
     if minute is None:
         raise HTTPException(400, "at must be a minute in ISO form, for example 2026-11-16T14:05Z")

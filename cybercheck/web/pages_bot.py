@@ -59,15 +59,12 @@ SELECT
 """
 
 
-# What the bot told the person, per domain: (pill tone, glyph). Text is the verdict itself.
-VERDICT_LOOK = {"confirmed": ("red", "■"), "suspicious": ("amber", "▲"), "official": ("teal", "✓")}
-CHAT_LOOK = {"allowed": ("teal", "●"), "pending": ("amber", "▲"), "blocked": ("red", "■")}
+CHAT_LOOK = {"allowed": ("green", "●"), "pending": ("amber", "▲"), "blocked": ("red", "■")}
 
 
-def verdict_look(verdict) -> tuple[str, str, str]:
-    """(label, tone, glyph) for a bot verdict such as 'confirmed', 'suspicious', 'official', 'shortener'."""
-    tone, glyph = VERDICT_LOOK.get(verdict or "", ("muted", "○"))
-    return (str(verdict or "unknown").replace("_", " "), tone, glyph)
+def verdict_label(verdict) -> str:
+    """What the bot told the person, in words: 'confirmed', 'suspicious', 'official', 'shortener'."""
+    return str(verdict or "unknown").replace("_", " ")
 
 
 def chat_look(status) -> tuple[str, str, str]:
@@ -117,7 +114,7 @@ def register(app, templates, nav) -> None:
             ai_limit = None
         pending, others = split_chats(chats)
         return templates.TemplateResponse(request, "bot_index.html", {
-            "chats": chats, "pending": pending, "others": others, "verdict_look": verdict_look,
+            "chats": chats, "pending": pending, "others": others, "verdict_label": verdict_label,
             "chat_look": chat_look, "env_unseen": sorted(env_ids - seen), "recent": recent, "top": top,
             "stats": stats, "counts": counts, "status": status, "error": error,
             "token_set": bool(s.telegram_bot_token), "daily_limit": s.bot_daily_limit_per_chat,

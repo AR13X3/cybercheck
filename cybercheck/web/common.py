@@ -77,19 +77,19 @@ templates.env.filters["utc"] = _utc
 templates.env.globals["now"] = lambda: datetime.now(timezone.utc)
 # Nav entries: (path, label). Module pages append to this list in their register().
 templates.env.globals["nav"] = [("/", "Overview"), ("/review", "Review"), ("/domains", "All domains")]
-# Two-key "g x" shortcuts for nav entries (app.js reads them from data-chord on the top bar's nav links).
+# Two-key "g x" shortcuts for nav entries (app.js reads them from data-chord on the sidebar's links).
 NAV_CHORDS = {"/": "g o", "/review": "g r", "/domains": "g d", "/reports": "g p", "/blocklist": "g b",
               "/takedown": "g t", "/ai": "g a"}
 templates.env.globals["nav_chords"] = NAV_CHORDS
 
 
 def nav_active(current: str, path: str) -> bool:
-    """Whether the rail entry `path` is the section of the page at `current` (a domain page belongs to
+    """Whether the nav entry `path` is the section of the page at `current` (a domain page belongs to
     All domains, a report page to Reports)."""
     if not current:
         return False
     if path == "/":
-        return current == "/"
+        return current == "/" or current.startswith("/live/")       # the hits lists open from the overview
     if path == "/domains" and current.startswith("/domain/"):
         return True
     return current == path or current.startswith(path.rstrip("/") + "/")
@@ -97,30 +97,75 @@ def nav_active(current: str, path: str) -> bool:
 
 templates.env.globals["nav_active"] = nav_active
 
-# The top bar's segmented control shows these sections; every other nav entry goes under "More".
-NAV_PRIMARY = ("/", "/review", "/domains", "/reports")
-# Shorter labels for the segmented control (the full label stays in the "g x" shortcut help).
-NAV_SHORT = {"/domains": "Domains"}
+# The sidebar groups the sections by the job they serve: watch what comes in, act on it, keep the pipeline fed.
+# Paths a module adds that are not listed here land in the last group.
+NAV_GROUPS = (("Monitor", ("/", "/review", "/domains")),
+              ("Respond", ("/reports", "/blocklist", "/takedown")),
+              ("Pipeline", ("/ai", "/czds", "/bot")))
+# Sidebar labels (the module's own label is the fallback) and icons (symbols in base.html's sprite).
+NAV_LABEL = {"/review": "Review queue", "/domains": "Domains", "/ai": "AI usage", "/czds": "CZDS zones",
+             "/bot": "Telegram bot"}
+NAV_ICON = {"/": "overview", "/review": "inbox", "/domains": "globe", "/reports": "send", "/blocklist": "ban",
+            "/takedown": "flag", "/ai": "spark", "/czds": "database", "/bot": "chat"}
 
 
 def nav_groups(current: str = "", nav: list | None = None) -> dict:
-    """The nav entries split for the top bar: {"primary": [...], "more": [...], "more_active": item|None}.
+    """The nav entries grouped for the sidebar: {"groups": [{"label", "items"}], "active": item|None}.
 
-    Each item is {"path", "label" (short), "full", "active", "chord" ("g r"|None), "chord_label"}. Module pages
-    still append (path, label) to templates.env.globals["nav"]; anything not in NAV_PRIMARY lands in More."""
+    Each item is {"path", "label" (sidebar label), "full" (the module's label), "icon", "active",
+    "chord" ("g r"|None), "chord_label"}. Module pages still append (path, label) to
+    templates.env.globals["nav"]; a path missing from NAV_GROUPS goes in the last group."""
     if nav is None:
         nav = templates.env.globals.get("nav") or []
-    primary, more = [], []
+    groups = [{"label": g, "items": []} for g, _ in NAV_GROUPS]
+    where = {p: i for i, (_, paths) in enumerate(NAV_GROUPS) for p in paths}
+    order = {p: j for _, paths in NAV_GROUPS for j, p in enumerate(paths)}
     for path, label in nav:
         chord = NAV_CHORDS.get(path)
-        item = {"path": path, "label": NAV_SHORT.get(path, label), "full": label,
+        shown = NAV_LABEL.get(path, label)
+        item = {"path": path, "label": shown, "full": label, "icon": NAV_ICON.get(path, "dot"),
                 "active": nav_active(current, path), "chord": chord,
-                "chord_label": "Go to " + (label if label == label.upper() else label.lower())}
-        (primary if path in NAV_PRIMARY else more).append(item)
-    return {"primary": primary, "more": more, "more_active": next((i for i in more if i["active"]), None)}
+                # "Go to review queue", but "Go to AI usage" and "Go to CZDS zones" (an acronym keeps its case)
+                "chord_label": "Go to " + (shown if shown[:2].isupper() else shown[0].lower() + shown[1:])}
+        groups[where.get(path, len(groups) - 1)]["items"].append(item)
+    for g in groups:
+        g["items"].sort(key=lambda i: order.get(i["path"], 99))
+    groups = [g for g in groups if g["items"]]
+    active = next((i for g in groups for i in g["items"] if i["active"]), None)
+    return {"groups": groups, "active": active}
 
 
 templates.env.globals["nav_groups"] = nav_groups
+
+
+# The sidebar's health block: the status segments under friendlier labels, and one summary for the rail and the
+# phone bar (the worst tone wins).
+SEG_LABEL = {"ct": "CT stream", "queue": "Queue", "worker": "Worker", "fetcher": "Fetcher", "vpn": "VPN",
+             "ai": "AI spend today"}
+_TONE_RANK = {"red": 3, "amber": 2, "muted": 1}
+templates.env.globals["seg_label"] = SEG_LABEL
+
+
+def status_summary(st: dict | None) -> dict:
+    """{"tone": red|amber|teal|muted, "text": "All systems normal" | "1 needs attention" | ...} from status_line(), and
+    "detail" ("CT stream: stalled, VPN: off") when something needs attention.
+    About the services only: a full review queue is work, not a fault, and the nav's badge already shows it."""
+    # nor is a service that is switched off on purpose (no AI key, no fetcher): its own line says "off"
+    segs = [s for s in (st or {}).get("segments") or []
+            if s.get("key") != "queue" and not (s.get("tone") == "muted" and str(s.get("value") or "").startswith("off"))]
+    if not segs or not (st or {}).get("ok", True) and all(s.get("tone") == "muted" for s in segs):
+        return {"tone": "muted", "text": "Status unknown"}
+    bad = [s for s in segs if s.get("tone") in ("red", "amber")]
+    worst = max((s.get("tone") for s in segs), key=lambda t: _TONE_RANK.get(t, 0), default="teal")
+    if not bad:
+        return {"tone": "teal" if worst != "muted" else "muted",
+                "text": "All systems normal" if worst != "muted" else "Some states unknown"}
+    return {"tone": "red" if any(s.get("tone") == "red" for s in bad) else "amber",
+            "text": f"{len(bad)} need{'s' if len(bad) == 1 else ''} attention",
+            "detail": ", ".join(f"{SEG_LABEL.get(s.get('key'), s.get('label'))}: {s.get('value')}" for s in bad)}
+
+
+templates.env.globals["status_summary"] = status_summary
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -159,7 +204,7 @@ def gauge_geom(value, total, sweep: float = GAUGE_SWEEP) -> dict:
     """Geometry for ui.gauge(): SVG arc paths and the needle end point, in a 100 x 100 viewBox.
 
     The ring starts at the lower left and runs clockwise over the top (the gap is at the bottom). Paths, not a
-    rotated circle, so the gradient (userSpaceOnUse, left green to right red) stays upright.
+    rotated circle, so the needle and the end point need no transform.
     Returns {"frac": 0..1, "pct": int, "track" (path d of the whole ring), "arc" (path d up to the value, "" at 0),
     "ticks" (path d of the inner dotted ring), "nx", "ny" (needle end), "ex", "ey" (value end on the ring),
     "empty": bool (no total)}."""
@@ -192,12 +237,61 @@ def gauge_geom(value, total, sweep: float = GAUGE_SWEEP) -> dict:
             "nx": nx, "ny": ny, "ex": ex, "ey": ey, "empty": t <= 0}
 
 
+def _monotone_path(pts: list[tuple[float, float]]) -> str:
+    """A smooth SVG path through pts (x ascending) that never overshoots between points (Fritsch-Carlson
+    monotone cubic), so a chart's curve never dips below zero or above its peak."""
+    n = len(pts)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if n < 3:
+        return f"M{xs[0]:.2f} {ys[0]:.2f}" + "".join(f"L{xs[i]:.2f} {ys[i]:.2f}" for i in range(1, n))
+    d = [(ys[i + 1] - ys[i]) / ((xs[i + 1] - xs[i]) or 1e-9) for i in range(n - 1)]
+    m = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else (d[i - 1] + d[i]) / 2 for i in range(1, n - 1)] + [d[-1]]
+    for i in range(n - 1):
+        if d[i] == 0:
+            m[i] = m[i + 1] = 0.0
+            continue
+        a, b = m[i] / d[i], m[i + 1] / d[i]
+        q = a * a + b * b
+        if q > 9:
+            t = 3 / q ** 0.5
+            m[i], m[i + 1] = t * a * d[i], t * b * d[i]
+    out = [f"M{xs[0]:.2f} {ys[0]:.2f}"]
+    for i in range(n - 1):
+        dx = (xs[i + 1] - xs[i]) / 3
+        out.append(f"C{xs[i] + dx:.2f} {ys[i] + m[i] * dx:.2f} {xs[i + 1] - dx:.2f} {ys[i + 1] - m[i + 1] * dx:.2f} "
+                   f"{xs[i + 1]:.2f} {ys[i + 1]:.2f}")
+    return "".join(out)
+
+
+def resample(values, n: int = 24, how: str = "sum") -> list[float]:
+    """Squeeze a long series (oldest first) into at most n buckets, summing (counts) or averaging (rates) each
+    bucket, so a small corner chart stays legible: 144 ten-minute counts -> 24 one-hour counts."""
+    vals = []
+    for x in values or []:
+        try:
+            vals.append(float(x or 0))
+        except (TypeError, ValueError):
+            vals.append(0.0)
+    if n <= 0 or len(vals) <= n:
+        return vals
+    out = []
+    for b in range(n):
+        lo, hi = len(vals) * b // n, len(vals) * (b + 1) // n
+        chunk = vals[lo:hi] or [0.0]
+        out.append(sum(chunk) if how == "sum" else sum(chunk) / len(chunk))
+    return out
+
+
+templates.env.filters["resample"] = resample
+
+
 def spark_geom(values, kind: str = "bars", w: float = 120.0, h: float = 32.0) -> dict:
     """Geometry for ui.sparkline() in a w x h viewBox (y down, baseline at h - 1).
 
     kind "bars": thin bars ({"bars": [(x, y, width, height, is_peak)]}); "peaks": one triangle per non-zero value, joined
-    in a single path ({"path"}); "line": a polyline ({"points"}). Always: "n", "max", "min", "sum", "peak_i",
-    "peak_x", "peak_y", "base" (baseline y), "w", "h"."""
+    in a single path ({"path"}); "line": a polyline ({"points"}); "area": a smooth monotone curve across the full
+    width ({"line": open path, "area": the same closed down to the bottom edge, "last_x"/"last_y": its end point}).
+    Always: "n", "max", "min", "sum", "peak_i", "peak_x", "peak_y", "base" (baseline y), "w", "h"."""
     vals = []
     for x in values or []:
         try:
@@ -206,7 +300,8 @@ def spark_geom(values, kind: str = "bars", w: float = 120.0, h: float = 32.0) ->
             vals.append(0.0)
     n = len(vals)
     base = h - 1.0
-    out = {"n": n, "w": w, "h": h, "base": base, "bars": [], "path": "", "points": "",
+    out = {"n": n, "w": w, "h": h, "base": base, "bars": [], "path": "", "points": "", "line": "", "area": "",
+           "last_x": None, "last_y": None,
            "max": max(vals) if vals else 0, "min": min(vals) if vals else 0, "sum": sum(vals),
            "peak_i": None, "peak_x": None, "peak_y": None}
     if not n:
@@ -230,6 +325,14 @@ def spark_geom(values, kind: str = "bars", w: float = 120.0, h: float = 32.0) ->
         out["path"] = "".join(parts)
     elif kind == "line":
         out["points"] = " ".join(f"{step * (i + 0.5):.2f},{y(v):.2f}" for i, v in enumerate(vals))
+    elif kind == "area":
+        if n == 1:
+            pts = [(0.0, y(vals[0])), (w, y(vals[0]))]
+        else:
+            pts = [(round(w * i / (n - 1), 2), y(v)) for i, v in enumerate(vals)]
+        out["line"] = _monotone_path(pts)
+        out["area"] = f"{out['line']}L{pts[-1][0]:.2f} {h:.2f}L{pts[0][0]:.2f} {h:.2f}Z"
+        out["last_x"], out["last_y"] = pts[-1]
     else:
         bw = round(max(0.5, step * 0.55), 2)
         for i, v in enumerate(vals):
@@ -413,7 +516,7 @@ def reviewer(request: Request) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Status line (the tmux-style bar at the top of every page, and GET /api/status)
+# Status line (the health list in the sidebar of every page, and GET /api/status)
 # ---------------------------------------------------------------------------------------------------------
 # One small query, cached in-process for STATUS_TTL_S. StatusLineMiddleware refreshes the cache (awaiting it)
 # before a page request when it is stale, and base.html reads it synchronously through the template global

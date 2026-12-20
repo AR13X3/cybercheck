@@ -1,222 +1,283 @@
-/* Operations pages: AI, blocklist, CZDS, bot, takedowns (and the tiles on /reports). Loaded after app.css and
-   uses its tokens and components only (docs/UI.md): glass panels, category tiles, gauge rings, dot grids.
-   No inline styles anywhere (CSP style-src 'self'): every width below is a class or an SVG attribute. */
+/* Operations pages: Blocklist, Takedowns, AI usage, CZDS zones, Telegram bot. The number tiles, panels, tables, pills
+   and fields are app.css's own (docs/UI.md); this file only adds what these pages have on top. Every rule hangs on
+   one of their classes (ops-, ttd-, hist, hbar), so a page that loads this file for company gets nothing from it.
+   No inline styles anywhere (CSP style-src 'self'): every width is a class or an SVG attribute. Colours are tokens. */
 
-/* ---- state strip: one line of state under the page head ------------------------------------------- */
-.ops-strip {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px 12px 12px; margin-bottom: var(--gap);
-  background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius-pill); min-width: 0;
-}
-.ops-strip-text { font-size: var(--fs-13); color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.ops-strip-text time { color: var(--text); }
-.ops-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 0 auto; font-size: var(--fs-12); min-width: 0; }
-.ops-facts > div {
-  display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 28px; padding: 4px 12px;
-  border-radius: var(--radius-pill); background: var(--glass-2);
-}
-.ops-facts dt { color: var(--muted); }
-.ops-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-@media (max-width: 899.98px) {
-  .ops-strip { border-radius: var(--radius-lg); }
-  .ops-facts { margin-left: 0; flex-basis: 100%; }
-}
-
-/* ---- category tiles (ops_macros.tile): icon + label, caption, big light "n / total" ------------------- */
-/* The tile keeps ui.kpi()'s markup (.n, .l, .kpi-hint) and adds .kpi-ico and .kpi-of after them; the grid puts
-   the icon and label on top and the number with its "/ total" at the bottom, like the reference's tiles. */
-.ops-tiles { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; }
-.ops-tiles > .kpi {
-  display: grid; grid-template-columns: 18px auto minmax(0, 1fr); grid-template-rows: auto minmax(18px, 1fr) auto auto;
-  align-items: baseline; column-gap: 0; row-gap: 4px; min-height: 142px; padding: 18px 18px 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .018));
-}
-.ops-tiles > .kpi--amber { background: linear-gradient(180deg, rgba(243, 154, 61, .09), rgba(255, 255, 255, .018) 75%); }
-.ops-tiles > .kpi--red { background: linear-gradient(180deg, rgba(255, 107, 107, .10), rgba(255, 255, 255, .018) 75%); }
-.ops-tiles > .kpi--link:hover { background-color: var(--glass-2); }
-.ops-tiles > .kpi > .kpi-ico { grid-row: 1; grid-column: 1; align-self: center; width: 18px; height: 18px; color: var(--grey); }
-.ops-tiles > .kpi > .l { grid-row: 1; grid-column: 2 / 4; align-self: center; margin-left: 10px; color: var(--text); font-size: var(--fs-14); line-height: 1.3; }
-.ops-tiles > .kpi > .kpi-hint { grid-row: 3; grid-column: 1 / -1; font-size: var(--fs-11); }
-.ops-tiles > .kpi > .n { grid-row: 4; grid-column: 1 / 3; font-size: 34px; line-height: 1.05; white-space: nowrap; }
-.ops-tiles > .kpi > .n time { font-size: var(--fs-28); }
-.ops-tiles > .kpi > .kpi-of { grid-row: 4; grid-column: 3; margin-left: 7px; color: var(--muted); font-size: var(--fs-13); font-weight: 300; white-space: nowrap; }
-.kpi--teal .kpi-ico { color: var(--teal); } .kpi--green .kpi-ico { color: var(--green); }
-.kpi--amber .kpi-ico { color: var(--amber); } .kpi--red .kpi-ico { color: var(--red); }
-.kpi--violet .kpi-ico { color: var(--violet); }
-.ops-tiles > .kpi--link:focus-visible { outline-offset: 3px; }
-@media (max-width: 559.98px) {
-  .ops-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .ops-tiles > .kpi { min-height: 118px; padding: 14px 14px 12px; }
-  .ops-tiles > .kpi > .l { margin-left: 8px; }
-  .ops-tiles > .kpi > .l { font-size: var(--fs-13); }
-  .ops-tiles > .kpi > .n { font-size: var(--fs-28); }
-}
-
-/* ---- AI spend: gauge ring + numbers ---------------------------------------------------------------- */
-.spend { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 12px; }
-.spend-item {
-  display: flex; align-items: center; gap: 20px; min-width: 0; padding: 18px 22px;
-  background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius-lg);
-}
-.spend-item--warn { border-color: var(--amber-line); }
-.spend-item--over { border-color: var(--red-line); background: linear-gradient(180deg, rgba(255, 107, 107, .07), transparent 70%), var(--glass); }
-.spend-item p { max-width: none; }
-.spend-item .ops-ring { flex: none; }
-.spend-body { flex: 1 1 auto; min-width: 0; }
-.spend-label { margin: 0; color: var(--muted); font-size: var(--fs-12); }
-.spend-n { margin: 2px 0 0; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.spend-spent { font-size: var(--fs-36); font-weight: 300; letter-spacing: -.02em; color: var(--text); }
-.spend-item--warn .spend-spent { color: var(--amber); }
-.spend-item--over .spend-spent { color: var(--red); }
-.spend-of { color: var(--muted); font-size: var(--fs-13); font-weight: 300; white-space: nowrap; }
-.spend-item svg.meter { display: block; width: 100%; height: 3px; margin-top: 12px; border-radius: 2px; }
-.spend-hint { margin: 8px 0 0; font-size: var(--fs-12); color: var(--muted); }
-.spend-hint time { color: var(--text); }
-.ops-ring { gap: 0; }
-@media (max-width: 559.98px) {
-  .spend { grid-template-columns: minmax(0, 1fr); }
-  .spend-item { gap: 14px; padding: 14px 16px; }
-  .spend-item .gauge--lg .gauge-ring { width: 88px; height: 88px; }
-  .spend-item .ops-ring .gauge-ring { width: 72px; height: 72px; }
-  .spend-spent { font-size: var(--fs-28); }
-}
-
-/* ---- AI: the last 24 hours (sparklines + dot grid by purpose) ---------------------------------------- */
-.ops-activity-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.3fr); gap: 20px 36px; align-items: start; }
-.ops-sparks { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
-.ops-spark, .ops-grid-wrap { min-width: 0; }
-.ops-spark-l { margin: 0 0 22px; color: var(--muted); font-size: var(--fs-12); }
-.ops-grid-wrap .ops-spark-l { margin-bottom: 14px; }
-.ops-spark-l .muted { margin-left: 6px; }
-/* AI is violet: the dot grid's teal steps become violet steps on this page */
-.ops-activity .dg-l0::before { background: rgba(255, 255, 255, .10); }
-.ops-activity .dg-l1::before { background: rgba(167, 155, 255, .30); }
-.ops-activity .dg-l2::before { background: rgba(167, 155, 255, .52); }
-.ops-activity .dg-l3::before { background: rgba(167, 155, 255, .78); }
-.ops-activity .dg-l4::before { background: var(--violet); box-shadow: 0 0 8px rgba(167, 155, 255, .7); }
-@media (max-width: 899.98px) { .ops-activity-grid { grid-template-columns: minmax(0, 1fr); } }
-
-/* ---- tables inside glass panels: soft row separators --------------------------------------------------- */
-.panel--flush > .panel-body > .table-wrap > table > tbody > tr > td { border-bottom-color: rgba(255, 255, 255, .05); }
-.panel--flush > .panel-body > .table-wrap > table > thead th { background: var(--surface); border-bottom-color: rgba(255, 255, 255, .07); }
-/* wider side padding lines the table up with the panel title (not on phones, where card rows set their own) */
-@media (min-width: 600px) {
-  .panel--flush > .panel-body > .table-wrap > table > thead th:first-child,
-  .panel--flush > .panel-body > .table-wrap > table > tbody td:first-child { padding-left: 20px; }
-  .panel--flush > .panel-body > .table-wrap > table > thead th:last-child,
-  .panel--flush > .panel-body > .table-wrap > table > tbody td:last-child { padding-right: 20px; }
-}
-.panel--flush > .panel-body > .table-wrap > table > thead th:first-child,
-.panel--flush > .panel-body > .table-wrap > table > thead th:last-child { border-radius: 0; }
-
-/* ---- table tools (filter box, toggles, a live count) -------------------------------------------------- */
-.ops-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; padding: 4px 20px 12px; }
-.ops-tools .field { margin: 0; min-width: 0; flex: 0 1 auto; }
-.ops-tools .field label { color: var(--muted); font-size: var(--fs-12); }
-.ops-tools .input { width: 320px; max-width: 100%; border-radius: var(--radius-pill); padding-left: 16px; }
-.ops-check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-13); cursor: pointer; }
-.ops-count { margin-left: auto; color: var(--muted); font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
-.ops-count:empty { display: none; }
-@media (max-width: 899.98px), (pointer: coarse) { .ops-check { min-height: 40px; } }
-@media (max-width: 559.98px) {
-  .ops-tools { padding: 4px 14px 12px; }
-  .ops-tools .field { flex: 1 1 100%; }
-  .ops-tools .input { width: 100%; }
-  .ops-count { margin-left: 0; }
-}
-
-/* ---- cell content ------------------------------------------------------------------------------------- */
-.ops-sub { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-12); overflow-wrap: break-word; }
-.ops-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 6px; }
-.ops-hosts { font-size: var(--fs-12); overflow-wrap: break-word; }
-.ops-prose { font-size: var(--fs-13); line-height: 1.5; }
-.ops-err { color: var(--muted); font-size: var(--fs-12); overflow-wrap: break-word; }
-.ops-checks .pill { margin: 1px 4px 1px 0; }
-.ops-chat-title { font-size: var(--fs-14); overflow-wrap: break-word; }
-td.ops-state .pill { margin-bottom: 2px; }
+/* ---- small pieces ------------------------------------------------------------------------------------------- */
+.ops-head-note { color: var(--muted); font-size: var(--fs-12); white-space: nowrap; }
+/* one line, also on a 360 px phone: the select gives way */
+.ops-scopebar { flex-wrap: nowrap; min-width: 0; margin-bottom: 0; } .ops-scopebar .fpill-select { min-width: 0; }
+.page-actions:has(> .ops-scopebar) { max-width: 100%; }
+/* a glyph before a value that needs a look; orange only when it is time to act */
+.ops-mark { margin-right: 5px; color: var(--ink); font-size: 8px; vertical-align: 1px; }
+.ops-mark--red { color: var(--accent); }
+/* the second fact of a cell: on the same line where it fits, under it (as a whole) where it does not */
+.ops-d { display: inline-block; max-width: 100%; color: var(--muted); font-size: var(--fs-12); }
+.ops-of { color: var(--muted); }
+.ops-err { overflow-wrap: anywhere; }
+/* a pill as plain words, where the column says the same thing in most rows and a mark on each would be noise */
+.ops-calm .pill { align-items: baseline; padding: 0; background: transparent; box-shadow: none; font-weight: 400; vertical-align: baseline; }
+.ops-calm .pill .pill-glyph { position: relative; top: -1px; color: var(--green); }
+/* several facts in one cell: each stays whole, and a second line starts where the first does */
+.ops-checks > * { margin-right: 6px; white-space: nowrap; }
 code.ops-json {
-  display: block; padding: 8px 12px; border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-all;
-  font-size: var(--fs-12); line-height: 1.5; background: rgba(0, 0, 0, .18);
+  display: block; padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: var(--fs-11); line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
-/* a zone (or zone file) that failed or needs a look: a soft rule on the row as well as the pill's glyph */
-tr.ops-row--problem > td:first-child { box-shadow: inset 2px 0 0 var(--red); }
-tr.ops-row--warning > td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+/* facts and rules: a panel with ops-kv keeps its terms in a narrow column beside the values, on phones too */
+.ops-kv dl.kv { grid-template-columns: minmax(76px, 112px) minmax(0, 1fr); gap: 7px 12px; }
+.ops-kv dl.kv dd { margin-bottom: 0; }
+.ops-kv dl.kv + dl.kv { margin-top: 7px; }
+.ops-kv dl.kv + .hint { margin-top: 12px; }
+dl.ops-facts > div { display: contents; }
+.ops-rules { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ops-rules > li { position: relative; padding-left: 14px; }
+.ops-rules > li::before { content: ""; position: absolute; left: 1px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
 
-/* ---- lists and notes ---------------------------------------------------------------------------------- */
-.ops-rules { list-style: none; margin: 0 0 16px; padding: 0; }
-.ops-rules li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; margin: 0 0 10px; font-size: var(--fs-13); line-height: 1.55; }
-.ops-rules li > .ico { width: 16px; height: 16px; margin-top: 2px; }
-.ops-steps { margin: 0; padding-left: 22px; }
-.ops-steps li { margin: 0 0 6px; font-size: var(--fs-14); line-height: 1.5; }
-.ops-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 4px 20px 14px; }
-.ops-foot { margin: 0; max-width: none; padding: 12px 20px 16px; border-top: 1px solid rgba(255, 255, 255, .05); color: var(--muted); font-size: var(--fs-13); }
-.ops-licence p { font-size: var(--fs-13); color: var(--muted); }
-
-/* ---- a gauge next to the tiles (takedowns) ------------------------------------------------------------ */
-.ops-head-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: stretch; margin-bottom: var(--gap); }
-.ops-head-row > .ops-tiles { margin-bottom: 0; }
-.ops-gauge-card {
-  display: flex; align-items: center; justify-content: center; padding: 16px 26px; min-width: 200px;
-  background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius);
+/* setup: numbered steps while a feed is not configured (CZDS, bot) */
+.ops-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.ops-steps > li { counter-increment: step; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; line-height: 22px; }
+.ops-steps > li::before {
+  content: counter(step); display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line-2); border-radius: 50%;
+  font-size: var(--fs-11); font-weight: 500;
 }
-@media (max-width: 1099.98px) { .ops-head-row { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- blocklist: remove form in a row ------------------------------------------------------------------ */
-/* position: relative keeps the visually-hidden label inside the table's own scroll box (an absolute element
-   with no positioned ancestor would widen the whole page on a phone) */
-.ops-exclude { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; min-width: 220px; }
-.ops-exclude .input { flex: 1 1 9em; width: 9em; min-width: 0; min-height: 30px; padding: 3px 12px; font-size: var(--fs-12); border-radius: var(--radius-pill); }
+/* ---- the filter of a table: on the panel title's line with a mouse, a line of its own on touch and phones ------- */
+.ops-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 8px 6px; }
+.ops-tools .input { flex: 1 1 200px; min-width: 0; }
+.ops-check { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; color: var(--muted); font-size: var(--fs-12); cursor: pointer; }
+.ops-check:hover { color: var(--text); }
+.ops-check input { margin: 0; }
+.ops-count { color: var(--muted); font-size: var(--fs-12); white-space: nowrap; }
+/* empty it stays in the page, so a screen reader hears the first count too; only its gap goes */
+.ops-count:empty { margin-right: -14px; }
+@media (min-width: 900px) and (pointer: fine) {
+  .ops-tools { position: absolute; right: 8px; top: 9px; flex-wrap: nowrap; padding: 0; }
+  .ops-tools .input { flex: 0 0 240px; min-height: 28px; padding-block: 3px; font-size: var(--fs-12); }
+  .ops-check { min-height: 28px; white-space: nowrap; }
+}
+
+/* ---- tables --------------------------------------------------------------------------------------------------- */
+/* an empty table is one sentence: no column heads over it */
+table.ops-t:has(> tbody > tr.empty-row:only-child) > thead { display: none; }
+/* a long table shows its first ten rows; "Show all" under it (a link to the tbody) opens the rest, and a filter
+   always searches and shows every row. On the screen only: paper gets the whole list, or every match of the filter */
+@media screen {
+  .ops-short > tbody:is(:not(:target, .is-open), .is-closed):not(.is-filtering) > tr:nth-child(n+11) { display: none; }
+}
+@media print {
+  .ops-all { display: none; }
+  .table-wrap--tall:has(> table.ops-t) { max-height: none; overflow: visible; }
+}
+.ops-all { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 4px 12px 2px; max-width: none; font-size: var(--fs-12); }
+.ops-all > a { display: inline-flex; align-items: center; min-height: 24px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.ops-all > a:hover { color: var(--text); text-decoration: underline; }
+/* without JS the link has done its job once the list is open */
+html:not(.js) .table-wrap:has(> table > tbody:target) + .ops-all > a[data-show-all] { display: none; }
+.ops-foot { margin: 0; padding: 8px 12px 6px; max-width: none; color: var(--muted); font-size: var(--fs-12); }
+.ops-foot .dom { color: var(--text); font-weight: 400; overflow-wrap: anywhere; }
+@media (max-width: 899.98px), (pointer: coarse) { .ops-all > a { min-height: 40px; } }
+
+/* failed or needs a look: an orange edge on the row, ink for the second kind (the state cell says it in words) */
+tr.ops-row--problem > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+tr.ops-row--warning > td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
+
+/* side by side: a number and its second fact never break; where there is room (from 1280 px) they share one line, on a
+   smaller laptop the fact sits under the number in every row */
+@media (min-width: 1024px) {
+  table.ops-t td.num, table.ops-t td.ops-calm:not(.ops-checks, :has(.ops-err)) { white-space: nowrap; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  table.ops-t :is(th, td):not(:first-child) { padding-left: 8px; } table.ops-t :is(th, td):not(:last-child) { padding-right: 8px; }
+  table.ops-t td.num .ops-d { display: block; }
+}
+@media (min-width: 1280px) {
+  table.ops-t :is(th, td):not(:first-child) { padding-left: 10px; } table.ops-t :is(th, td):not(:last-child) { padding-right: 10px; }
+  /* the second fact has a slot of its own (empty when there is none), so the numbers before it line up */
+  table.ops-t td.num .ops-d { min-width: 3.6em; margin-left: 4px; text-align: left; }
+  table.ops-t td.num .ops-d--m { min-width: 5.4em; } table.ops-t td.num .ops-d--l { min-width: 10.2em; }
+  .ops-combined { display: inline-block; min-width: 2.7em; text-align: left; }
+}
+/* a name keeps most of its length: a long error, a registrar or a model wraps first */
+@media (min-width: 1200px) {
+  table.ops-t td.card-title:has(> a.dom) { min-width: 236px; }
+  .ops-err { max-width: 64ch; } .ops-calls .ops-err { max-width: 44ch; }
+}
+
+/* ---- blocklist -------------------------------------------------------------------------------------------------- */
+.ops-scope { color: var(--muted); font-size: var(--fs-12); }
+.ops-hosts { overflow-wrap: anywhere; }
+.ops-remove > summary { list-style: none; margin-block: -4px; }
+.ops-remove > summary::-webkit-details-marker { display: none; }
+.ops-remove > summary::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 1px; border-right: 1.3px solid currentColor; border-bottom: 1.3px solid currentColor; transform: rotate(45deg); }
+.ops-remove[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.ops-remove[open] > summary { color: var(--text); }
+/* position: relative keeps the visually-hidden label inside the table's own scroll box */
+.ops-exclude { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 8px 0 0; }
+.ops-exclude .input { flex: 1 1 11em; width: 11em; min-width: 0; min-height: 28px; padding-block: 3px; font-size: var(--fs-12); }
 @media (max-width: 899.98px), (pointer: coarse) { .ops-exclude .input { min-height: 40px; } }
+td.actions .ops-exclude { margin-left: 0; } td.actions .ops-exclude .btn { margin: 0; }
+/* in a table row the opened form gets a line of its own across the row's end, so no column moves under the pointer */
+@media (min-width: 1024px) {
+  .ops-listed td.actions { position: relative; }
+  .ops-listed tr:has(.ops-remove[open]) > td { padding-bottom: 46px; }
+  .ops-listed td.actions .ops-exclude { position: absolute; right: 12px; bottom: 9px; width: 400px; margin: 0; }
+}
+@media (min-width: 1024px) and (pointer: coarse) { .ops-listed tr:has(.ops-remove[open]) > td { padding-bottom: 58px; } }
 
-/* ---- bot: the chats that wait for a decision ---------------------------------------------------------- */
-.panel.ops-pending { border-color: var(--amber-line); background: linear-gradient(180deg, rgba(243, 154, 61, .06), transparent 120px), var(--glass); }
-.ops-pending .panel-title { display: inline-flex; align-items: center; gap: 8px; }
-.ops-pending .panel-title::before { content: "\25B2"; color: var(--amber); font-size: 10px; }
-td.actions form.inline + form.inline { margin-left: 4px; }
+.ops-files { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.ops-file {
+  display: grid; grid-template-columns: 110px minmax(0, 1fr) 70px 82px; align-items: center; gap: 0 12px; min-height: 38px;
+  padding: 4px 8px 4px 12px; border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.ops-file-name { min-width: 0; overflow-wrap: anywhere; }
+.ops-file-about, .ops-file-size { color: var(--muted); font-size: var(--fs-12); }
+.ops-file-size { grid-column: 3; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ops-file > .btn { justify-self: end; }
+@media (max-width: 599.98px) {
+  .ops-file { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; padding: 6px 4px 6px 12px; }
+  .ops-file-about { grid-row: 2; grid-column: 1; } .ops-file-size { grid-row: 1; grid-column: 2; padding-right: 8px; }
+  .ops-file > .btn { grid-row: 2; grid-column: 2; margin-block: -6px; }
+}
 
-/* ---- takedowns: time-to-takedown histogram ------------------------------------------------------------ */
+/* ---- takedowns: the league, on a logarithmic time axis ------------------------------------------------------------ */
+.ttd-groups > .tabs { margin-bottom: 10px; }
+/* a long league in one line: fastest, slowest, most still up, each with what it stands on */
+.ttd-verdicts { display: flex; flex-wrap: wrap; gap: 2px 22px; margin: 0; padding: 2px 8px 6px; list-style: none; font-size: var(--fs-12); }
+.ttd-verdict-name { font-weight: 500; }
+
+table.ttd-league > tbody > tr > td { vertical-align: middle; }
+table.ttd-league th { vertical-align: top; }
+table.ttd-league th.ttd-col { width: 26%; min-width: 220px; }
+@media (min-width: 1400px) { table.ttd-league th.ttd-col { width: 34%; } }
+.ttd-name { font-weight: 500; }
+/* two lines a row: from first seen over from the report. The line ends at the median's dot, the tail at p90 */
+svg.ttd-bars { display: block; width: 100%; height: 18px; overflow: visible; }
+.ttd-grid { stroke: var(--line-2); stroke-width: 1; }
+.ttd-tail, .ttd-line, .ttd-dot { fill: none; stroke-width: 1.5; }
+.ttd-line { stroke: var(--ink); } .ttd-line.is-rep { stroke: var(--dm-2); }
+.ttd-tail { stroke: var(--dm-1); }
+.ttd-dot { stroke: var(--accent); stroke-width: 7; stroke-linecap: round; } .ttd-dot.is-rep { stroke: var(--ink); stroke-width: 6; }
+/* the axis labels: positions match pages_takedown.AXIS_TICKS (log scale, 0 to 30 days) */
+.ttd-axis { position: relative; display: block; height: 15px; font-size: var(--fs-11); line-height: 15px; color: var(--muted); }
+.ttd-tick { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+.ttd-tick[data-t="1h"] { left: 15.1%; }
+.ttd-tick[data-t="6h"] { left: 35.3%; }
+.ttd-tick[data-t="1d"] { left: 53.5%; }
+.ttd-tick[data-t="3d"] { left: 68.4%; }
+.ttd-tick[data-t="7d"] { left: 80%; }
+.ttd-tick[data-t="30d"] { left: auto; right: 0; translate: none; }
+.ttd-axis--top { display: none; }
+/* the column heads name the dots */
+.ttd-sw { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.ttd-sw--rep { background: var(--ink); } .ttd-sw--row { display: none; }
+
+/* the time-to-takedown histogram: thin bars, ink from first seen, grey from the report */
+table.hist > thead > tr > th:not(:first-child) { width: 40%; }
 table.hist td { vertical-align: middle; }
-.hbar-cell { display: flex; align-items: center; gap: 10px; min-width: 110px; }
-svg.hbar { display: block; flex: 1 1 auto; min-width: 50px; height: 8px; border-radius: 4px; }
-.hbar-track { fill: rgba(255, 255, 255, .06); }
-.hbar-fill { fill: var(--teal); opacity: .8; }
+.hbar-cell { display: flex; align-items: center; gap: 10px; min-width: 64px; }
+/* width 0 and flex-grow: the bar fills its cell instead of asking for an SVG's own 100px, which would push the
+   table wider than a phone */
+svg.hbar { display: block; flex: 1 1 0; width: 0; min-width: 30px; height: 4px; border-radius: 2px; }
+.hbar-track { fill: var(--surface-4); }
+.hbar-fill { fill: var(--ink); }
+.hbar--rep .hbar-fill { fill: var(--dm-2); }
 .hbar-n { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* rows hidden by the filter box (ops.js) */
-tr.ops-hidden { display: none; }
-
-/* On a phone, wide tables scroll inside their own .table-wrap instead of breaking words letter by letter.
-   The histogram is small enough to fit. */
-@media (max-width: 899.98px) {
-  .table-wrap > table.data { min-width: 640px; }
-  .table-wrap > table.data.hist { min-width: 0; }
-  /* an empty table is one sentence: fit it to the screen instead of scrolling the sentence out of view */
-  .table-wrap > table.data:has(> tbody > tr.empty-row:only-child) { min-width: 0; }
-  .table-wrap > table.data:has(> tbody > tr.empty-row:only-child) > thead { display: none; }
-  table.hist .hbar-cell { min-width: 64px; gap: 6px; }
-  .panel--flush > .panel-body > .table-wrap > table.hist td, .panel--flush > .panel-body > .table-wrap > table.hist th { padding-left: 12px; padding-right: 12px; }
-  table.hist svg.hbar { min-width: 30px; }
-  /* let a cell be as wide as its words; the table scrolls in its own box */
-  .table-wrap > table.data td { overflow-wrap: normal; }
-  .table-wrap > table.data td .dom, .table-wrap > table.data td.dom { word-break: normal; overflow-wrap: normal; white-space: nowrap; }
-  .table-wrap > table.data td .ops-sub { min-width: 12ch; }
+/* ---- AI usage ---------------------------------------------------------------------------------------------------- */
+.ops-ai { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); margin-bottom: var(--gap); }
+.ops-ai > .panel { margin-bottom: 0; }
+@media (min-width: 1200px) {
+  .ops-ai { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); }
+  .ops-ai > #activity, .ops-ai > #by-purpose { grid-column: 1; }
+  .ops-ai > #activity { grid-row: 1; } .ops-ai > #by-purpose { grid-row: 2; }
+  .ops-ai > #caps, .ops-ai > #judge { grid-column: 2; }
+  .ops-ai > #caps { grid-row: 1; } .ops-ai > #judge { grid-row: 2; }
 }
+.ops-caps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ops-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; padding: 8px 12px 7px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ops-cap-l { color: var(--muted); font-size: var(--fs-12); }
+.ops-cap-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ops-cap-val { font-weight: 600; }
+.ops-cap > svg.meter { grid-column: 1 / -1; margin: 5px 0 4px; }
+.ops-cap-hint { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-12); }
+.ops-cap--over > .ops-cap-hint { color: var(--text); }
 
-/* Bot, phone: each chat waiting for a decision is a card, so Allow and Block are never behind a scroll */
-@media (max-width: 559.98px) {
-  .ops-pending .table-wrap > table.data { min-width: 0; }
-  .ops-pending thead {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+/* the dots spread over the panel's height, so it lines up with the caps beside it */
+.ops-activity { display: flex; flex-direction: column; }
+.ops-activity > .panel-body, .ops-activity .dotgrid, .ops-activity .dg { flex: 1 1 auto; display: flex; flex-direction: column; }
+.ops-activity .dg { justify-content: space-evenly; }
+.ops-activity .dg-row, .ops-activity .dg-cols { grid-template-columns: 92px minmax(0, 1fr) minmax(28px, auto); }
+.ops-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-12); }
+.ops-legend > li { display: inline-flex; align-items: center; gap: 7px; }
+.ops-legend .ico { width: 12px; height: 12px; color: var(--ink); }
+/* the grid's own mark for an hour with a failed call */
+.ops-key-fail { width: 5px; height: 5px; margin: 0 3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent-line); }
+
+/* ---- bot ---------------------------------------------------------------------------------------------------------- */
+.ops-chat { font-weight: 500; overflow-wrap: anywhere; }
+
+/* ---- phones, tablets and narrow windows: a row is a small card, its facts one after the other ------------------------ */
+/* app.css turns table--cards into cards below 600 px; these tables have up to ten columns, so they change earlier (from
+   900 px the sidebar's icon rail takes its share of the width too) */
+@media (max-width: 1023.98px) {
+  table.data.ops-t, table.data.ops-t > tbody { display: block; }
+  .table-wrap--tall:has(> table.ops-t) { max-height: none; }
+  table.data.ops-t > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table.data.ops-t > tbody > tr:not(.empty-row) {
+    position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 12px; padding: 8px 12px 9px; margin-bottom: 4px;
+    border-radius: var(--radius-sm); background: var(--surface-2); font-size: var(--fs-12);
   }
-  .ops-pending tbody tr:not(.empty-row) {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; padding: 12px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, .05);
+  table.data.ops-t > tbody > tr:not(.empty-row) > td {
+    display: block; min-width: 0; padding: 0; border-radius: 0; background: transparent; text-align: left; white-space: normal;
   }
-  .ops-pending tbody tr:not(.empty-row):last-child { border-bottom: 0; }
-  .ops-pending tbody tr:not(.empty-row) > td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; }
-  .ops-pending td.ops-card-title, .ops-pending td.actions { grid-column: 1 / -1; }
-  .ops-pending td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--fs-12); }
-  .ops-pending td.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-  .ops-pending td.actions form.inline, .ops-pending td.actions .btn { margin-left: 0; }
-  .ops-pending tbody tr:hover > td { background: transparent; }
+  table.data.ops-t > tbody > tr.empty-row, table.data.ops-t > tbody > tr.empty-row > td { display: block; }
+  table.data.ops-t > tbody > tr > td.card-title { flex: 1 1 100%; order: -3; font-size: var(--fs-13); }
+  table.data.ops-t td.card-title :is(.dom, .ops-chat) { font-size: var(--fs-13); overflow-wrap: anywhere; }
+  table.data.ops-t td[data-label]::before { content: attr(data-label) " "; display: inline; color: var(--muted); }
+  /* a card has no column head: "Score 75 combined 100", not "75 / 100", which reads as 75 out of 100 */
+  .ops-sep { display: none; }
+  .ops-combined:has(.ops-sep)::before { content: "combined "; content: "combined " / ""; color: var(--muted); }
+  table.data.ops-t > tbody > tr > td:is(:empty, .ops-none) { display: none; }
+  /* with the label in front, the second fact goes in brackets: "Today 5 (2 with AI)" */
+  table.data.ops-t td[data-label] .ops-d:not(:empty)::before { content: "("; } table.data.ops-t td[data-label] .ops-d:not(:empty)::after { content: ")"; }
+  table.data.ops-t td.ops-why { order: -1; } table.data.ops-t td.ops-last { order: 1; }
+  table.data.ops-t > tbody > tr > td.actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; order: 2; margin-top: 6px; }
+  table.data.ops-t td.actions :is(.btn, form) { margin: 0; }
+  /* in a card the mark is the card's own edge, not a stripe beside its first line */
+  table.data.ops-t > tbody > tr.ops-row--problem { box-shadow: inset 2px 0 0 var(--accent); }
+  table.data.ops-t > tbody > tr.ops-row--warning { box-shadow: inset 2px 0 0 var(--ink); }
+  table.data.ops-t > tbody > tr.is-cursor { background: var(--surface-4); box-shadow: inset 2px 0 0 var(--accent); }
+  table.data.ops-t > tbody > tr:is(.ops-row--problem, .ops-row--warning, .is-cursor) > td:first-child { box-shadow: none; }
+
+  /* a quiet action sits at the end of the title's line, 40 px to press; the opened "Remove" form is the card's last line */
+  table.data.ops-listed > tbody > tr > td.card-title { flex-basis: calc(100% - 90px); }
+  table.data.ops-chats > tbody > tr > td.card-title { flex-basis: calc(100% - 120px); }
+  table.data:is(.ops-listed, .ops-chats) > tbody > tr > td.actions { flex: 0 0 auto; order: -2; margin: -11px -9px -10px auto; }
+  table.data.ops-listed > tbody > tr:has(.ops-remove[open]) { padding-bottom: 59px; }
+  .ops-remove > summary { margin-block: 0; }
+  .ops-listed td.actions .ops-exclude { position: absolute; left: 12px; right: 12px; bottom: 10px; flex-wrap: nowrap; margin: 0; }
+
+  /* the league: the axis once, above the cards; each card has its lines under the name, and its dots in the text */
+  .ttd-axis--top { display: block; margin: 4px 12px 2px; }
+  table.data.ttd-league td.ttd-cell { flex: 1 1 100%; order: -1; margin: 2px 0; }
+  .ttd-sw--row { display: inline-block; margin: 0 4px 0 2px; }
 }
+/* by touch the whole card opens its domain (in a table row, the domain's cell does); buttons in it stay on top */
+@media (max-width: 1023.98px), (pointer: coarse) {
+  table.ops-t td.card-title a.dom::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+  table.ops-t td.card-title a.dom:focus-visible { outline: none; }
+  table.ops-t td.card-title a.dom:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+  table.ops-t td.actions :is(.btn, .ops-exclude) { z-index: 1; } table.ops-t td.actions .btn { position: relative; }
+  .ops-file-name > a.dom { position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: 40px; margin-block: -11px; }
+}
+@media (min-width: 1024px) and (pointer: coarse) { table.ops-t td { padding-top: 10px; padding-bottom: 10px; } table.ops-t td.card-title { position: relative; } }
+/* the tiles in pairs where four do not fit on a line */
+@media (min-width: 600px) and (max-width: 899.98px) { .ops-kcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 599.98px) {
+  table.hist > thead th { white-space: normal; }
+  table.hist td, table.hist th { padding-left: 8px; padding-right: 8px; }
+}
+/* last, so it also wins over the card layout: rows the filter box hides (ops.js) */
+table.data.ops-t > tbody > tr.ops-hidden { display: none; }

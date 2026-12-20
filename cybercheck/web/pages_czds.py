@@ -73,7 +73,7 @@ STATUS_TEXT = {
     "downloaded": "downloaded, waiting to be processed",
     "processing": "processing",
     "ok": "processed",
-    "baseline": "baseline stored (first list; nothing counted as new)",
+    "baseline": "baseline stored, nothing counted as new",
     "rebaseline": "too many new names; stored as a new baseline",
     "unchanged": "same file as before; skipped",
     "invalid": "file rejected by a check",
@@ -83,18 +83,12 @@ STATUS_TEXT = {
     "no_access": "CZDS refused access (HTTP 403)",
     "low_disk": "not enough free disk",
 }
-STATUS_CLASS = {
-    "ok": "t-ok", "baseline": "t-ok", "unchanged": "t-ok",
-    "pending": "t-watch", "approved": "t-watch", "not_approved": "t-watch", "not_configured": "t-watch",
-    "downloading": "t-review", "downloaded": "t-review", "processing": "t-review", "retrying": "t-review",
-    "rebaseline": "t-review",
-}
 
 
-# Zone states grouped for the page: (group, pill tone, glyph). The group decides the summary chips and the row
-# marker; tone and glyph always travel together so colour is never the only signal.
+# Zone states grouped for the page: (group, pill tone, glyph). The group decides the Zones panel's counts and the
+# row's mark; tone and glyph always travel together so colour is never the only signal.
 STATE_GROUPS = {
-    "ok": ("ok", "teal", "●"), "baseline": ("ok", "teal", "●"), "unchanged": ("ok", "teal", "●"),
+    "ok": ("ok", "green", "●"), "baseline": ("ok", "green", "●"), "unchanged": ("ok", "green", "●"),
     "pending": ("waiting", "muted", "○"), "approved": ("waiting", "muted", "○"),
     "not_approved": ("waiting", "muted", "○"), "not_configured": ("waiting", "muted", "○"),
     "downloading": ("working", "outline", "◌"), "downloaded": ("working", "outline", "◌"),
@@ -155,10 +149,6 @@ def fmt_until(ts) -> str:
     return f"in {secs / 86400:.1f}d"
 
 
-def status_class(status) -> str:
-    return STATUS_CLASS.get(status or "", "t-high")
-
-
 async def czds_page(request: Request):
     cfg = czds.load_config()
     try:
@@ -185,14 +175,15 @@ async def czds_page(request: Request):
     configured.sort(key=lambda z: z["tld"])
     other_approved = [z["tld"] for z in zones if not z["configured"] and z["approved"]]
     cctlds = [t for t in cfg.tlds if len(t) == 2]   # every two-letter TLD is a ccTLD: not in CZDS
+    summary = zone_summary(configured)
 
     return _templates.TemplateResponse(request, "czds_index.html", {
         "has_credentials": cfg.has_credentials, "tlds": cfg.tlds, "bad_tlds": cfg.bad_tlds, "cctlds": cctlds,
         "window": cfg.window_label, "zones": configured, "other_approved": other_approved, "runs": runs,
         "hits": hits, "stats": stats, "job": job_row["value"] if job_row else None,
         "job_at": job_row["updated_at"] if job_row else None, "disk": disk, "migrated": migrated,
-        "status_text": STATUS_TEXT, "status_class": status_class, "zone_state": zone_state,
-        "zone_summary": zone_summary(configured),
+        "status_text": STATUS_TEXT, "zone_state": zone_state,
+        "zone_summary": summary, "zone_counts": {g["group"]: g["n"] for g in summary},
         "fmt_bytes": fmt_bytes, "fmt_int": fmt_int, "fmt_until": fmt_until,
     })
 
