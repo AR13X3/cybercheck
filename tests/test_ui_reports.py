@@ -1,4 +1,4 @@
-"""The /reports pages' presentation layer (cybercheck/web/pages_reports.py helpers, reports_* templates,
+"""The /reports pages' presentation layer (lookalikelog/web/pages_reports.py helpers, reports_* templates,
 static/reports.css and reports.js). Network and database are mocked: the dashboard fixtures come from
 tests/test_reporting.py (FakeDB). The routes' business rules are tested there, not here."""
 from __future__ import annotations
@@ -9,11 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from cybercheck.web import pages_reports as w
+from lookalikelog.web import pages_reports as w
 from test_reporting import (NOW, ROOT, SMTP_ENV, cfg, fake, fake_smtp, offline, rid, run, web)  # noqa: F401
 
-TEMPLATES = ROOT / "cybercheck" / "web" / "templates"
-STATIC = ROOT / "cybercheck" / "web" / "static"
+TEMPLATES = ROOT / "lookalikelog" / "web" / "templates"
+STATIC = ROOT / "lookalikelog" / "web" / "static"
 REPORT_TEMPLATES = ("reports_index.html", "reports_detail.html", "reports_macros.html")
 
 
@@ -123,7 +123,7 @@ def test_evidence_names_the_country_once_and_the_brand_by_name(monkeypatch):
     assert w.evidence_view(row(payload={"facts": {"as_name": "EXAMPLE-HOST, NL", "ip_country": "US"}}))[
         "hosting"] == "EXAMPLE-HOST, NL (US)"
     # without a brand in the facts, the watchlist's display name stands in for the raw brand id
-    from cybercheck import scoring
+    from lookalikelog import scoring
     brand = next(iter(scoring.default_watchlist().brands.values()))
     assert w.evidence_view(row(payload={}, brand_id=brand.id))["brand"] == brand.name
     assert w.brand_name("no_such_brand") == "no_such_brand" and w.brand_name(None) == ""
@@ -342,7 +342,7 @@ def test_index_with_smtp_offers_approve_first(web):
 def test_index_empty_states(fake, monkeypatch, tmp_path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from cybercheck.web.common import templates
+    from lookalikelog.web.common import templates
     fake()
     monkeypatch.setattr(w, "load_config", lambda: cfg(data_dir=tmp_path))
     app = FastAPI()
@@ -687,7 +687,7 @@ def test_the_last_error_is_said_once_on_the_detail_page(web):
 
 
 def test_counts_say_when_a_list_is_cut_and_brands_show_by_name(web):
-    from cybercheck import scoring
+    from lookalikelog import scoring
     f = web.db
     t = web.get("/reports").text
     # confirmed domains without reports name their brand as the evidence does, not by its id

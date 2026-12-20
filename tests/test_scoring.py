@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from cybercheck.scoring import load_watchlist
+from lookalikelog.scoring import load_watchlist
 
 WL = load_watchlist(Path(__file__).resolve().parent.parent / "config" / "watchlist.yaml")
 
@@ -88,8 +88,8 @@ def test_defensive_style_exact_name_is_low():
 def test_watchlist_without_bait_words_still_scores():
     """pyahocorasick refuses to iterate an empty automaton; a watchlist with no bait words must still work."""
     import yaml
-    from cybercheck.config import ROOT
-    from cybercheck.scoring import Watchlist
+    from lookalikelog.config import ROOT
+    from lookalikelog.scoring import Watchlist
     data = yaml.safe_load((ROOT / "config/watchlist.yaml").read_text(encoding="utf-8"))
     data["bait_words"] = {}
     wl = Watchlist(data)
@@ -100,8 +100,8 @@ def test_watchlist_without_bait_words_still_scores():
 def test_punycode_that_is_not_valid_idna_is_not_decoded():
     """A crafted xn-- label can decode to a lone surrogate or control character, which no browser displays.
     It stays in its xn-- form (scored on that), and a real homoglyph IDN still decodes and scores high."""
-    from cybercheck.normalize import decode_idna
-    from cybercheck.scoring import default_watchlist
+    from lookalikelog.normalize import decode_idna
+    from lookalikelog.scoring import default_watchlist
     assert decode_idna("xn--cmmbank-8of35100c.top") == "xn--cmmbank-8of35100c.top"
     real = "xn--" + "cοmmbank-login".encode("punycode").decode() + ".top"     # Greek omicron
     assert decode_idna(real) == "cοmmbank-login.top"
@@ -110,7 +110,7 @@ def test_punycode_that_is_not_valid_idna_is_not_decoded():
 
 
 def test_hsbc_group_sites_abroad_are_allowlisted_but_not_argentina():
-    from cybercheck.scoring import default_watchlist
+    from lookalikelog.scoring import default_watchlist
     wl = default_watchlist()
     for host in ("www.sit-insh-wechat-wgw.hsbc.com.cn", "tw-aem-tko-lp.hsbc.com.hk",
                  "static.lp.services.online-banking.hsbc.com.mx", "online.hsbc.co.uk"):

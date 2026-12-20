@@ -1,10 +1,10 @@
-"""Invariants of cybercheck.confidence.compute_final_score (pure function, no DB or network)."""
+"""Invariants of lookalikelog.confidence.compute_final_score (pure function, no DB or network)."""
 import random
 
 import pytest
 
-from cybercheck import confidence
-from cybercheck.confidence import NO_EVIDENCE_CAP, compute_final_score, snapshot_on_domain
+from lookalikelog import confidence
+from lookalikelog.confidence import NO_EVIDENCE_CAP, compute_final_score, snapshot_on_domain
 
 VERDICTS = [None, "phishing", "suspicious", "benign", "parked", "error"]
 CONFIDENCES = [None, 0.0, 0.3, 0.5, 0.7, 0.9, 1.0]

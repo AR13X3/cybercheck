@@ -112,7 +112,7 @@ def test_email_detail_next_step_and_evidence(world, client):
     assert get(client, f"/screenshot/{page_id}").headers["content-type"] == "image/webp"
     assert "NameSilo, LLC" in ev and "AS-VULTR (US)" in ev
     # the approve button outside the form still posts the form's edited fields
-    body = "Edited from the next-step button.\n— CyberCheck"
+    body = "Edited from the next-step button.\n— LookalikeLog"
     assert report_action(client, rid, "approve", {"to": "abuse@namesilo.com", "subject": "Phishing report",
                                                   "body": body}, detail=True) == "queued"
     r = one(client, "SELECT status, payload FROM reports WHERE id = %s", (rid,))

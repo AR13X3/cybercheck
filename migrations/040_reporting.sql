@@ -1,4 +1,4 @@
--- Reporting module (cybercheck/reporting/, job "report", dashboard page /reports). Additive only.
+-- Reporting module (lookalikelog/reporting/, job "report", dashboard page /reports). Additive only.
 --
 -- reports (001_init.sql) holds one row per domain and channel (UNIQUE (domain_id, channel)).
 -- Statuses used by this module:

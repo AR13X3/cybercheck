@@ -26,9 +26,9 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
-from cybercheck import config, db
-from cybercheck.scoring import Hit, default_watchlist
-from cybercheck.store import store_hit
+from lookalikelog import config, db
+from lookalikelog.scoring import Hit, default_watchlist
+from lookalikelog.store import store_hit
 
 BASE = "http://127.0.0.1:8430"
 CHROME_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 "
@@ -37,13 +37,13 @@ REVIEWER = "reviewer@example.org"
 
 ENV = {
     "REPORTING_MODE": "review",
-    "REPORTER_EMAIL": "phish-reports@cybercheck-it.example.org",
-    "REPORTER_NAME": "CyberCheck IT",
-    "SMTP_HOST": "smtp.cybercheck-it.invalid",
+    "REPORTER_EMAIL": "phish-reports@lookalikelog-it.example.org",
+    "REPORTER_NAME": "LookalikeLog IT",
+    "SMTP_HOST": "smtp.lookalikelog-it.invalid",
     "SMTP_PORT": "587",
     "SMTP_USER": "it-user",
     "SMTP_PASSWORD": "it-smtp-password-not-real",
-    "SMTP_FROM": "phish-reports@cybercheck-it.example.org",
+    "SMTP_FROM": "phish-reports@lookalikelog-it.example.org",
     "TELEGRAM_ALLOWED_CHATS": "777000,-100200300",
     "TELEGRAM_BOT_TOKEN": "123456:it-telegram-token-not-real",
     "CZDS_USERNAME": "czds-it@example.org",
@@ -52,8 +52,8 @@ ENV = {
     "FETCHER_TOKEN": "it-fetcher-token-0123456789abcdef",
     "FETCH_MIN_FREE_GB": "0",
     "FETCH_CONCURRENCY": "2",
-    "BLOCKLIST_HOMEPAGE": "https://blocklist.cybercheck-it.example.org",
-    "BLOCKLIST_CONTACT": "blocklist@cybercheck-it.example.org",
+    "BLOCKLIST_HOMEPAGE": "https://blocklist.lookalikelog-it.example.org",
+    "BLOCKLIST_CONTACT": "blocklist@lookalikelog-it.example.org",
     "AI_DAILY_BUDGET_USD": "1.60",
     "AI_MONTHLY_BUDGET_USD": "48",
 }
@@ -91,7 +91,7 @@ def client(it_db):
     for k, v in ENV.items():
         mp.setenv(k, v)
     config.settings.cache_clear()
-    from cybercheck.web.app import app
+    from lookalikelog.web.app import app
     try:
         # `with`: the lifespan runs and every request (and call() below) uses one event loop, so the
         # psycopg pool created by the first request is shared by the routes and the seeding code
@@ -166,7 +166,7 @@ def webp(color, size=(390, 844)) -> bytes:
     return buf.getvalue()
 
 
-# ---- stub fetcher (stands in for cybercheck.fetch_client.FetchClient; contacts nothing) -----------
+# ---- stub fetcher (stands in for lookalikelog.fetch_client.FetchClient; contacts nothing) -----------
 
 def _login_page(url: str, profile: str, title: str, inputs: list[dict], color) -> dict:
     host = urlsplit(url).hostname
@@ -262,7 +262,7 @@ def tg_update(update_id: int, chat: dict, text: str, forwarded: bool = False) ->
 
 async def _seed_store() -> dict:
     """What ingest, the CZDS job and a manual add leave behind."""
-    from cybercheck import czds
+    from lookalikelog import czds
     ids: dict = {}
     p = await db.pool()
     async with p.connection() as conn:
@@ -362,8 +362,8 @@ async def _seed_enrich(ids: dict) -> None:
 
 async def _seed_fetch() -> dict:
     """The fetch job's own run_once, with the stub fetcher client: pages rows and screenshot files."""
-    from cybercheck.jobs import fetch
-    from cybercheck.worker import JobContext
+    from lookalikelog.jobs import fetch
+    from lookalikelog.worker import JobContext
     mp = pytest.MonkeyPatch()
     mp.setattr(fetch, "FetchClient", StubFetchClient)
     try:
@@ -374,7 +374,7 @@ async def _seed_fetch() -> dict:
 
 async def _seed_ai(ids: dict) -> dict:
     """AI calls through the budget's reserve/finish (the path every AI call takes), and the judge's columns."""
-    from cybercheck.ai import budget
+    from lookalikelog.ai import budget
     out = {}
     p = await db.pool()
     async with p.connection() as conn:
@@ -761,7 +761,7 @@ def test_ai_page(world, client):
 def test_ai_queue_count_is_what_the_judge_would_pick(world, client, monkeypatch):
     """'Waiting for a check' uses the judge's own window (AI_JUDGE_MAX_AGE_H), so it never counts a page
     the judge will not look at, and matches the judge's PENDING_SQL row for row."""
-    from cybercheck.jobs import judge
+    from lookalikelog.jobs import judge
     from test_it_ui_ops import kcard
     mobile = page_of(world, "idn", "mobile")["id"]
     sql(client, "UPDATE pages SET fetched_at = fetched_at - interval '5 hours' WHERE id = %s", (mobile,))
@@ -888,7 +888,7 @@ def test_concurrent_notes_are_all_kept(world, client):
 
     import httpx
 
-    from cybercheck.web.app import app
+    from lookalikelog.web.app import app
     did = world["watch"]
     page = f"/domain/{did}"
 
@@ -913,7 +913,7 @@ def test_concurrent_decisions_leave_the_timeline_in_step_with_the_status(world, 
 
     import httpx
 
-    from cybercheck.web.app import app
+    from lookalikelog.web.app import app
     did = world["watch"]
     page = f"/domain/{did}"
 
@@ -968,7 +968,7 @@ def report_action(c, rid: int, action: str, data: dict | None = None, detail: bo
 
 async def _worker_attempt(rid: int, channel: str, via: str, outcome: str, response: dict | None = None) -> None:
     """What the report job does around one delivery (engine.claim_next / record_result), with its SQL."""
-    from cybercheck.reporting import engine
+    from lookalikelog.reporting import engine
     p = await db.pool()
     async with p.connection() as conn:
         assert await (await conn.execute(engine.CLAIM_SQL, (rid,))).fetchone()
@@ -989,7 +989,7 @@ async def _worker_attempt(rid: int, channel: str, via: str, outcome: str, respon
 
 
 async def _cancel_closed() -> int:
-    from cybercheck.reporting import engine
+    from lookalikelog.reporting import engine
     p = await db.pool()
     async with p.connection() as conn:
         return await engine.cancel_closed(conn)
@@ -1038,7 +1038,7 @@ def test_report_creation_branches(world, client):
 def test_confirming_while_the_judge_stores_a_verdict_cannot_deadlock(world, client, it_db):
     """The judge stores a verdict in one transaction: page row first, then its domain row (store_verdict). A
     reviewer confirming that domain at the same moment must not take the two locks in the other order."""
-    from cybercheck.jobs import judge
+    from lookalikelog.jobs import judge
     did = world["phish"]
     page_id = page_of(world, "phish")["id"]
     n_events = len(_status_events(client, did))
@@ -1080,7 +1080,7 @@ def test_email_draft_lifecycle(world, client, monkeypatch):
     assert f'report-{rid}-screenshot.jpg' in jpg.headers["content-disposition"]
     get(client, f"/reports/{rep['netcraft']['id']}/screenshot.jpg", 404)        # API report: no screenshot
 
-    body = "Hello NameSilo abuse team,\n\nhttps://login.commbank-secure.top/ is a CommBank phishing page.\n— CyberCheck"
+    body = "Hello NameSilo abuse team,\n\nhttps://login.commbank-secure.top/ is a CommBank phishing page.\n— LookalikeLog"
     # save from the detail page: the edits are the reviewer's, and the AI draft may no longer replace them
     assert report_action(client, rid, "save", {"to": " abuse@namesilo.com ", "subject": "Phishing on your\r\nnetwork",
                                                "body": body}, detail=True) == "saved"
@@ -1096,7 +1096,7 @@ def test_email_draft_lifecycle(world, client, monkeypatch):
     assert report_action(client, rid, "approve", {"to": "", "subject": "s", "body": body}) == "bad_to"
     assert report_action(client, rid, "approve", {"to": "abuse@login.commbank-secure.top", "subject": "s",
                                                   "body": body}) == "unsafe_to"
-    # an address on another domain CyberCheck tracks as suspicious (the open .net domain)
+    # an address on another domain LookalikeLog tracks as suspicious (the open .net domain)
     assert report_action(client, rid, "approve", {"to": "abuse@westpac-verify.net", "subject": "s",
                                                   "body": body}) == "unsafe_to"
     monkeypatch.delenv("SMTP_HOST")
@@ -1315,7 +1315,7 @@ def _hosts_txt(c) -> str:
 
 
 def test_blocklist_build_exclude_include(world, client, it_db):
-    from cybercheck import blocklist
+    from lookalikelog import blocklist
     confirm(client, "shared", world, "Weebly tenant site copying NetBank")
     t = get(client, "/blocklist").text
     assert "Nothing listed yet." in t and "not built yet" in t
@@ -1345,7 +1345,7 @@ def test_blocklist_build_exclude_include(world, client, it_db):
     assert auto_card["delta"] == "5 confirmed"
     excluded = kcard(t, "Excluded")
     assert excluded["delta"] == "1 held back" and "found in CZDS zone files" in excluded["desc"]
-    assert "score 93" in t and "listed" in t and "blocklist.cybercheck-it.example.org" in t
+    assert "score 93" in t and "listed" in t and "blocklist.lookalikelog-it.example.org" in t
     assert "listed until" in get(client, f"/domain/{world['phish']}").text
     ev = sql(client, "SELECT detail FROM domain_events WHERE domain_id = %s AND kind = 'blocklisted'",
              (world["shared"],))
@@ -1403,7 +1403,7 @@ def test_blocklist_build_exclude_include(world, client, it_db):
 
 
 def test_blocklist_build_failure_leaves_a_request(world, client, monkeypatch):
-    from cybercheck import blocklist
+    from lookalikelog import blocklist
 
     async def broken(conn, **kw):
         raise OSError("No space left on device")
@@ -1418,7 +1418,7 @@ def test_blocklist_build_failure_leaves_a_request(world, client, monkeypatch):
 # ---- Telegram bot -----------------------------------------------------------------------------------
 
 def test_bot_chats_and_forwarded_domains(world, client):
-    from cybercheck import bot as botmod
+    from lookalikelog import bot as botmod
     api = StubTelegram()
     b = botmod.Bot(api, watchlist=WL, ai_on=False)
     sam = {"id": 5550001, "type": "private", "first_name": "Sam", "username": "sam_au"}
@@ -1480,10 +1480,10 @@ def test_bot_chats_and_forwarded_domains(world, client):
                 headers={"origin": "https://evil.example"}).status_code == 403
     assert one(client, "SELECT status FROM bot_chats WHERE chat_id = %s", (sam["id"],))["status"] == "allowed"
     # the bot process reports in
-    b.username = "CyberCheckItBot"
+    b.username = "LookalikeLogItBot"
     call(client, b._housekeeping, True)
     t = get(client, "/bot").text
-    assert "as @CyberCheckItBot" in t and "token set" in t and ENV["TELEGRAM_BOT_TOKEN"] not in t
+    assert "as @LookalikeLogItBot" in t and "token set" in t and ENV["TELEGRAM_BOT_TOKEN"] not in t
     assert "auspost-delivery-track.xyz" in t and "Neighbourhood watch" in t and "not seen yet" not in t
     assert "<div><dt>Stored from the bot</dt><dd>1 domain</dd></div>" in t          # domains with source bot
     checks, forwarded = kcard(t, "Checks"), kcard(t, "Domains forwarded")
@@ -1511,7 +1511,7 @@ def _top_forwarded(html: str) -> dict[str, tuple[int, int]]:
 
 def test_bot_most_forwarded_counts_messages_not_hostnames(world, client):
     """One message naming two hostnames of the same registrable domain is one forward of it, not two."""
-    from cybercheck import bot as botmod
+    from lookalikelog import bot as botmod
     group = {"id": -100200300, "type": "supergroup", "title": "Neighbourhood watch"}
     before = _top_forwarded(get(client, "/bot").text)
     assert before["commbank-secure.top"] == (1, 1), before
@@ -1654,7 +1654,7 @@ def test_every_page_follows_the_csp_and_works_without_javascript(world, client):
     """The end state again, as a browser with JavaScript off and a strict CSP would see it: the CSP header on every
     HTML page; no inline script, style or handler for the CSP to block; every script and stylesheet from /static;
     no link or image pointing at a reported domain; every POST form has a local action and a submit button."""
-    from cybercheck.web import app as app_mod
+    from lookalikelog.web import app as app_mod
     reported = {r["registered_domain"] for r in sql(client, "SELECT registered_domain FROM domains")}
     paths = ["/", "/?window=24h", "/?window=30d", "/review", "/review?tier=high&sort=newest", "/domains",
              "/domains?sort=host&dir=asc", "/reports", "/blocklist", "/czds", "/ai", "/bot", "/takedown",

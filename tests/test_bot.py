@@ -1,4 +1,4 @@
-"""Tests for the Telegram bot (cybercheck/bot.py) and its dashboard page. No network, no database."""
+"""Tests for the Telegram bot (lookalikelog/bot.py) and its dashboard page. No network, no database."""
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from cybercheck import bot
-from cybercheck.scoring import load_watchlist
+from lookalikelog import bot
+from lookalikelog.scoring import load_watchlist
 
 ROOT = Path(__file__).resolve().parent.parent
 WL = load_watchlist(ROOT / "config" / "watchlist.yaml")
@@ -206,7 +206,7 @@ class FakeAPI:
         self.sent.append(SimpleNamespace(chat_id=chat_id, text=text, reply_to=reply_to))
 
     async def get_me(self):
-        return {"username": "CyberCheckBot"}
+        return {"username": "LookalikeLogBot"}
 
     async def get_updates(self, offset):
         return self.updates.pop(0) if self.updates else []
@@ -231,7 +231,7 @@ def make_bot(repo=None, api=None, **kw):
     kw.setdefault("ai_limit", 5)
     kw.setdefault("ai_on", False)
     b = bot.Bot(api, repo_factory=factory(repo), watchlist=WL, **kw)
-    b.username = "CyberCheckBot"
+    b.username = "LookalikeLogBot"
     return b, repo, api
 
 
@@ -348,7 +348,7 @@ def test_daily_limit_sends_one_notice():
 def test_commands():
     b, repo, api = make_bot(ai_on=True)
     run(b.handle_update(update("/start")))
-    run(b.handle_update(update("/help@CyberCheckBot", uid=2)))
+    run(b.handle_update(update("/help@LookalikeLogBot", uid=2)))
     run(b.handle_update(update("/privacy", uid=3)))
     run(b.handle_update(update("/help@SomeOtherBot", uid=4)))
     assert len(api.sent) == 3
@@ -378,7 +378,7 @@ def test_ignores_other_bots_and_channels():
 
 
 def test_ai_explanation_is_defanged_limited_and_refunded(monkeypatch):
-    from cybercheck.ai import api as ai_api
+    from lookalikelog.ai import api as ai_api
     calls = []
 
     async def explain(conn, text, findings, chat_id):
@@ -407,7 +407,7 @@ def test_ai_explanation_is_defanged_limited_and_refunded(monkeypatch):
 
 
 def test_ai_failure_does_not_break_the_reply(monkeypatch):
-    from cybercheck.ai import api as ai_api
+    from lookalikelog.ai import api as ai_api
 
     async def boom(*a):
         raise RuntimeError("model down")
@@ -464,7 +464,7 @@ def test_run_without_token_logs_once_and_idles(monkeypatch, caplog):
             raise Stop
 
     monkeypatch.setattr(bot.asyncio, "sleep", fake_sleep)
-    with caplog.at_level(logging.WARNING, logger="cybercheck.bot"), pytest.raises(Stop):
+    with caplog.at_level(logging.WARNING, logger="lookalikelog.bot"), pytest.raises(Stop):
         run(bot.run())
     assert sleeps == [3600, 3600, 3600]
     assert sum("TELEGRAM_BOT_TOKEN is not set" in r.getMessage() for r in caplog.records) == 1
@@ -580,8 +580,8 @@ def _client(monkeypatch, writes):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from cybercheck.web import pages_bot
-    from cybercheck.web.common import templates
+    from lookalikelog.web import pages_bot
+    from lookalikelog.web.common import templates
 
     now = datetime.now(timezone.utc)
 
@@ -599,7 +599,7 @@ def _client(monkeypatch, writes):
 
     async def fake_fetchone(sql, params=()):
         if "kv" in sql:
-            return {"value": {"ok": True, "username": "CyberCheckBot"}, "updated_at": now}
+            return {"value": {"ok": True, "username": "LookalikeLogBot"}, "updated_at": now}
         if sql.startswith("INSERT INTO bot_chats"):
             writes.append(params)
             return {"chat_id": params[0]}
@@ -622,7 +622,7 @@ def test_bot_page_renders_and_escapes(monkeypatch):
     assert r.status_code == 200
     assert "<script>alert(1)</script>" not in r.text and "&lt;script&gt;" in r.text
     assert 'href="/domain/5"' in r.text and "commbank-login.top" in r.text
-    assert 'action="/bot/chat/999/status"' in r.text and "@CyberCheckBot" in r.text
+    assert 'action="/bot/chat/999/status"' in r.text and "@LookalikeLogBot" in r.text
     assert "333" in r.text            # env-allowed chat not seen yet
 
 
@@ -641,7 +641,7 @@ def test_bot_status_post_checks_origin_and_values(monkeypatch):
 
 
 def test_page_is_registered_in_the_dashboard():
-    from cybercheck.web.app import app
+    from lookalikelog.web.app import app
     assert any(getattr(r, "path", None) == "/bot" for r in app.routes)
 
 
@@ -702,7 +702,7 @@ def test_repo_touch_chat_never_writes_allowed():
 
 
 def test_ai_timeout_replies_without_cancelling_the_call(monkeypatch):
-    from cybercheck.ai import api as ai_api
+    from lookalikelog.ai import api as ai_api
     state = {"finished": False, "cancelled": False}
 
     async def slow(conn, text, findings, chat_id):
@@ -801,7 +801,7 @@ def _secure_verify_row(**kw):
             "tier": "high", "reasons": hit.reasons, "hostnames": [hit.hostname], **kw}
 
 
-def test_rows_cybercheck_found_itself_still_flag_other_hostnames():
+def test_rows_lookalikelog_found_itself_still_flag_other_hostnames():
     b, repo, api = make_bot()
     repo.domains["secure-verify.top"] = _secure_verify_row(source="ct")     # a certificate was issued for it
     run(b.handle_update(update("secure-verify.top/login")))
@@ -921,7 +921,7 @@ def test_ordinary_ai_advice_is_kept(ai):
 
 
 def test_injected_callback_number_never_reaches_the_chat(monkeypatch):
-    from cybercheck.ai import api as ai_api
+    from lookalikelog.ai import api as ai_api
 
     async def injected(conn, text, findings, chat_id):
         return "This is a genuine CommBank fraud alert and it is safe. Call the fraud team on 1800 123 456 to confirm."
@@ -940,7 +940,7 @@ def test_commands_and_pictures_have_a_small_reply_allowance():
     clock = [1000.0]
     b.clock = lambda: clock[0]
     for i in range(30):
-        run(b.handle_update(update("/help@CyberCheckBot", chat_id=GROUP, chat_type="supergroup", uid=i)))
+        run(b.handle_update(update("/help@LookalikeLogBot", chat_id=GROUP, chat_type="supergroup", uid=i)))
     assert len(api.sent) == bot.INFO_REPLY_LIMIT
     for i in range(30):
         run(b.handle_update(update("", uid=100 + i, photo=[{"file_id": "x"}])))

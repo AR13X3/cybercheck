@@ -10,9 +10,9 @@ from itertools import product
 
 import pytest
 
-from cybercheck import blocklist, db
-from cybercheck.liveness import LIVE_SQL, is_live
-from cybercheck.store import store_hit
+from lookalikelog import blocklist, db
+from lookalikelog.liveness import LIVE_SQL, is_live
+from lookalikelog.store import store_hit
 
 from test_it_ui_ops import section
 from test_it_web import WL, StubTelegram, call, client, get, hit_for, one, sql, tg_update  # noqa: F401 (fixtures)
@@ -161,7 +161,7 @@ def test_marks_on_the_terrain(ids, client):  # noqa: F811
 # ---- the bot ---------------------------------------------------------------------------------------------
 
 def test_the_bot_says_online_only_for_a_live_page(ids, client):  # noqa: F811
-    from cybercheck import bot
+    from lookalikelog import bot
     api = StubTelegram()
     b = bot.Bot(api, watchlist=WL, ai_on=False)
     for n, (key, (host, _, _)) in enumerate(DOMAINS.items()):

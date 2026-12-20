@@ -22,7 +22,7 @@ channels:
       listed as possible responses, but nothing says when they occur.
     payload_example: |
       {
-        "email": "reports@cybercheck.example",
+        "email": "reports@lookalikelog.example",
         "reason": "Newly registered lookalike domain found in CT logs; impersonates an Australian brand",
         "skip_invalid_urls": true,
         "urls": [
@@ -139,12 +139,12 @@ channels:
     eligibility_cost: >-
       "In a formal feature freeze and closed to new orders ahead of full deprecation no later
       than December 31, 2027". "The final date to renew existing contracts is December 31, 2026."
-      "We no longer accept new contracts or expansions." CyberCheck cannot get access.
+      "We no longer accept new contracts or expansions." LookalikeLog cannot get access.
     evidence_expected: >-
       Clear evidence of a policy violation, e.g. social-engineering content that "mimics a
       legitimate online brand (brand name, logo, look and feel)" or asks for credentials.
     terms_notes: >-
-      Page last updated 2026-11-10. The researcher's threatInfo, threatDiscovery and
+      Page last updated 2026-11-10. The threatInfo, threatDiscovery and
       targetedBrand field details were not re-verified and are left out here on purpose,
       because the channel is closed.
     source:
@@ -280,9 +280,9 @@ channels:
     payload_example: |
       {
         "act": "abuse_phishing",
-        "name": "CyberCheck abuse desk",
-        "email": "reports@cybercheck.example",
-        "email2": "reports@cybercheck.example",
+        "name": "LookalikeLog abuse desk",
+        "email": "reports@lookalikelog.example",
+        "email2": "reports@lookalikelog.example",
         "urls": "https://parcel-redelivery.example/au/track\nhttps://parcel-redelivery.example/au/pay",
         "justification": "Phishing page impersonating Australia Post; collects card details. Geofenced: visible only from Australian IPs with a mobile user agent.",
         "host_notification": "send",
@@ -384,7 +384,7 @@ channels:
       {"url": "https://parcel-redelivery.example/au/track", "visibility": "unlisted", "tags": ["phishing", "au-brand"]}
     status_check: >-
       GET https://urlscan.io/api/v1/result/{uuid}/ with polling and exponential backoff. Check
-      quotas with GET https://urlscan.io/api/v1/quotas. (The researcher's "10 s then every 2 s"
+      quotas with GET https://urlscan.io/api/v1/quotas. (The "10 s then every 2 s"
       polling advice and the customagent and referer field names were not re-verified.)
     rate_limits: >-
       Free plan, per day: 50 private, 1,000 unlisted and 5,000 public scans, 1,000 searches and
@@ -446,7 +446,7 @@ channels:
     status_check: manual, or low-volume RDAP status checks only if auDA confirms they are acceptable
     rate_limits: >-
       auDA "will impose restrictions on the number of queries" (clause 5.2). rdap.cctld.au
-      returned HTTP 429 (Cloudflare 1015) on the first request from the test host on 2026-11-15.
+      answered one test request with HTTP 429 (Cloudflare 1015) on 2026-11-15.
     terms_notes: >-
       2025 Registrar Agreement clause 14.8(c) duties (confirm, investigate, mitigate on
       actionable evidence) apply to reports received "via the DNS Abuse Contact", which is
@@ -547,8 +547,8 @@ lookups:
       "use of WHOIS data to support an automated electronic query process", and clause 5.1(b)
       prohibits bulk access. Clause 5.2 says query limits apply to web, port 43 and RDAP. Clause
       4.4 says all email addresses were removed from port-43 and RDAP responses, although
-      Schedule A lists the Registrar Abuse Contact Email. The live request from the test host on
-      2026-11-15 returned HTTP 429 (Cloudflare error 1015).
+      Schedule A lists the Registrar Abuse Contact Email. One test request on 2026-11-15 was
+      answered with HTTP 429 (Cloudflare error 1015).
   - id: cymru_dns_origin
     url: "<reversed IPv4 octets>.origin.asn.cymru.com TXT"
     verified: true
@@ -663,7 +663,7 @@ obligations:
     verified: partial
     summary: >-
       RDAP is the definitive source of gTLD registration data "As of 28 January 2025" (verified).
-      The researcher's claims that RDAP Response Profile v2.2 makes an abuse entity with tel and
+      The claims that RDAP Response Profile v2.2 makes an abuse entity with tel and
       email mandatory, and that WHOIS exceptions exist for .com, .name and .post, were NOT
       re-verified (the PDF could not be text-extracted, and the announcement does not mention
       exceptions). Live .com data is consistent with the abuse-entity claim.

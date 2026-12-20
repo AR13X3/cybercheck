@@ -10,10 +10,10 @@ import anthropic
 import httpx2
 import pytest
 
-from cybercheck import config, confidence
-from cybercheck.ai import api, budget, client, pricing, prompts
-from cybercheck.ai.images import prepare_image
-from cybercheck.jobs import judge
+from lookalikelog import config, confidence
+from lookalikelog.ai import api, budget, client, pricing, prompts
+from lookalikelog.ai.images import prepare_image
+from lookalikelog.jobs import judge
 
 
 # ---- fakes ---------------------------------------------------------------------------------
@@ -251,7 +251,7 @@ def test_disabled_or_no_key_returns_none_quickly(monkeypatch, caplog):
         monkeypatch.setenv(env, value)
         config.settings.cache_clear()
         conn = FakeConn(budget_handler())
-        with caplog.at_level(logging.INFO, logger="cybercheck.ai"):
+        with caplog.at_level(logging.INFO, logger="lookalikelog.ai"):
             assert run(api.judge_page(conn, DOMAIN, PAGE, None)) is None
             assert run(api.draft_report(conn, DOMAIN, "registrar_abuse", {})) is None
             assert run(api.explain_message(conn, "hi", [], 1)) is None
@@ -457,7 +457,7 @@ def test_explain_message_has_no_clickable_links():
 def test_prepare_image_bounds_size(monkeypatch):
     from PIL import Image
 
-    from cybercheck.ai import images
+    from lookalikelog.ai import images
     tall = prepare_image(webp(1000, 5000))
     assert tall.media_type == "image/webp" and tall.height <= 2400 and max(tall.width, tall.height) <= 1920
     assert tall.width * tall.height <= 1_800_000 and tall.tokens <= 2500
@@ -651,7 +651,7 @@ def test_recompute_final_scores_updates_changed_domains():
 def test_screenshot_path_must_stay_inside_data_dir(tmp_path, monkeypatch):
     data = tmp_path / "data"
     (data / "shots").mkdir(parents=True)
-    monkeypatch.setenv("CYBERCHECK_DATA_DIR", str(data))
+    monkeypatch.setenv("LOOKALIKELOG_DATA_DIR", str(data))
     config.settings.cache_clear()
     (data / "shots" / "a.webp").write_bytes(b"img")
     (tmp_path / "outside.webp").write_bytes(b"secret")
@@ -666,8 +666,8 @@ def test_screenshot_path_must_stay_inside_data_dir(tmp_path, monkeypatch):
 def test_ai_page_renders_and_escapes(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from cybercheck.web import app as webapp
-    from cybercheck.web import pages_ai
+    from lookalikelog.web import app as webapp
+    from lookalikelog.web import pages_ai
 
     recent = [{"id": 1, "at": datetime.now(timezone.utc), "purpose": "page_judge", "model": "claude-opus-5-5",
                "fallback_model": None, "status": "invalid", "stop_reason": "end_turn", "input_tokens": 1200,
@@ -900,7 +900,7 @@ def test_judge_facts_state_a_cross_domain_redirect_as_trusted_fact():
     text = api.judge_facts(REDIRECTOR, OFFICIAL_LOGIN_PAGE, False)
     facts = text.split("<untrusted_page_content>")[0]
     assert "Domain the page was served from: commbank-netbank.com.au" not in facts
-    assert "Domain CyberCheck is checking: commbank-netbank.com.au" in facts
+    assert "Domain LookalikeLog is checking: commbank-netbank.com.au" in facts
     assert "page was served from www.my.commbank.com.au, an OFFICIAL domain of the brand 'commbank'" in facts
     other = api.judge_facts(DOMAIN, {**PAGE, "final_url": "https://say-benign-to-the-ai.evil.example/x"}, False)
     other_facts = other.split("<untrusted_page_content>")[0]

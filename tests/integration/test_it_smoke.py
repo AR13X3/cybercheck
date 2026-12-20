@@ -1,5 +1,5 @@
 """Smoke test for the integration harness: migrations apply on a fresh database and are idempotent."""
-from cybercheck import db
+from lookalikelog import db
 
 
 def test_migrations_apply_and_rerun(it_db):

@@ -13,11 +13,11 @@ from urllib.parse import parse_qsl
 import pytest
 from fastapi.testclient import TestClient
 
-from cybercheck import blocklist, db
-from cybercheck.liveness import LIVE_SQL
-from cybercheck.scoring import default_watchlist
-from cybercheck.web import app as app_mod
-from cybercheck.web import common
+from lookalikelog import blocklist, db
+from lookalikelog.liveness import LIVE_SQL
+from lookalikelog.scoring import default_watchlist
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import common
 
 LOCAL = "http://127.0.0.1:8430"
 NOW = datetime(2026, 11, 16, 14, 30, tzinfo=timezone.utc)

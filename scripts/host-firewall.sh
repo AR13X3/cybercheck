@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberCheck: host-side firewall rules for the fetcher's VPN bridge (ccvpn0).
+# LookalikeLog: host-side firewall rules for the fetcher's VPN bridge (ccvpn0).
 #
 # gluetun ACCEPTs its own Docker subnet, whose gateway IS the host, so the in-container post-rules
 # (fetcher/post-rules.txt) reject the fetcher -> host direction. These host INPUT rules are the second

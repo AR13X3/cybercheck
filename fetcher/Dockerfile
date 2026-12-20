@@ -1,4 +1,4 @@
-# CyberCheck sandboxed page fetcher. Built on the official Playwright Python image, which carries the
+# LookalikeLog sandboxed page fetcher. Built on the official Playwright Python image, which carries the
 # matching Chromium build and all its OS dependencies. The playwright package and our app deps are
 # installed on top (the image does not include the package). Pinned by tag AND digest below; the
 # playwright==1.65.2 pin in requirements.txt must match the tag.

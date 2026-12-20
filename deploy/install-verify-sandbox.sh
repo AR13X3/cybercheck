@@ -12,9 +12,14 @@ case "$DIR" in
 esac
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$UNIT_DIR"
-sed "s|@CYBERCHECK_DIR@|$DIR|g" deploy/systemd/cybercheck-verify-sandbox.service > "$UNIT_DIR/cybercheck-verify-sandbox.service"
-install -m 0644 deploy/systemd/cybercheck-verify-sandbox.timer "$UNIT_DIR/"
+sed "s|@LOOKALIKELOG_DIR@|$DIR|g" deploy/systemd/lookalikelog-verify-sandbox.service > "$UNIT_DIR/lookalikelog-verify-sandbox.service"
+install -m 0644 deploy/systemd/lookalikelog-verify-sandbox.timer "$UNIT_DIR/"
+# The project used to be called CyberCheck: stop and remove the units installed under that name.
+if [ -e "$UNIT_DIR/cybercheck-verify-sandbox.timer" ]; then
+    systemctl --user disable --now cybercheck-verify-sandbox.timer || true
+    rm -f "$UNIT_DIR/cybercheck-verify-sandbox.service" "$UNIT_DIR/cybercheck-verify-sandbox.timer"
+fi
 systemctl --user daemon-reload
-systemctl --user enable --now cybercheck-verify-sandbox.timer
-systemctl --user --no-pager list-timers cybercheck-verify-sandbox.timer | head -3
-echo "Installed for $DIR. Run it now with: systemctl --user start cybercheck-verify-sandbox.service"
+systemctl --user enable --now lookalikelog-verify-sandbox.timer
+systemctl --user --no-pager list-timers lookalikelog-verify-sandbox.timer | head -3
+echo "Installed for $DIR. Run it now with: systemctl --user start lookalikelog-verify-sandbox.service"

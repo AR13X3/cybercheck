@@ -1,4 +1,4 @@
-"""CyberCheck sandboxed page fetcher.
+"""LookalikeLog sandboxed page fetcher.
 
 This is the ONLY component that visits suspicious sites, and it runs inside the gluetun VPN network
 namespace (fetcher/compose.yaml), so every request it makes leaves through the VPN or not at all. It
@@ -252,7 +252,7 @@ class Egress:
     """Cached VPN status / public IP / country from the gluetun control server, failing closed."""
 
     def __init__(self) -> None:
-        self._at = 0.0
+        self._at: float | None = None    # never checked; not 0, monotonic() starts near 0 after a boot
         self._data: dict = self._closed("not checked yet")
         self._lock = asyncio.Lock()
         self.started = time.monotonic()
@@ -313,7 +313,7 @@ class Egress:
 
     async def get(self, force: bool = False) -> dict:
         async with self._lock:
-            if force or time.monotonic() - self._at > IP_CACHE_TTL:
+            if force or self._at is None or time.monotonic() - self._at > IP_CACHE_TTL:
                 try:
                     self._data = await self._query()
                 except Exception as e:     # never let a surprise here open the gate
@@ -725,7 +725,7 @@ async def lifespan(_app):
         await pool.stop()
 
 
-app = FastAPI(title="CyberCheck fetcher", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="LookalikeLog fetcher", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def _auth(request: Request, authorization: str | None) -> None:

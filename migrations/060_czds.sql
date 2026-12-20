@@ -1,4 +1,4 @@
--- CZDS module (cybercheck/czds.py, job "czds", dashboard page /czds). Additive only.
+-- CZDS module (lookalikelog/czds.py, job "czds", dashboard page /czds). Additive only.
 --
 -- Only per-zone counters live here. The zone data itself (licensed under the CZDS Terms & Conditions) never
 -- enters Postgres: the sorted name lists stay in data_dir/czds/<tld>/ (current + previous only), and only the

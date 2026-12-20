@@ -1,13 +1,13 @@
 """Every setting the code reads from the environment is listed in .env.example.
 
 CONTRIBUTING.md asks a module that needs a new setting to add it to .env.example (commented, with its
-default), because that file is where people running CyberCheck look for what they can change. This test
-keeps the two in step: it reads the source of `cybercheck/` (without importing or running it) and fails
+default), because that file is where people running LookalikeLog look for what they can change. This test
+keeps the two in step: it reads the source of `lookalikelog/` (without importing or running it) and fails
 when a setting name appears in the code but not in .env.example.
 
 How a "setting" is found, in each module:
 - a string literal passed to `os.environ.get(...)`, `os.getenv(...)`, `os.environ[...]`, or to
-  `.get(...)` on a mapping named `env` (the injectable-environment pattern in cybercheck/reporting);
+  `.get(...)` on a mapping named `env` (the injectable-environment pattern in lookalikelog/reporting);
 - a string literal passed as the first argument to a function in the same module that reads the
   environment itself (`_env`, `_int`, `_env_int`, ...) or calls such a function (czds.py's nested
   `num()` calls `env()`, which calls `os.environ.get`).
@@ -28,10 +28,12 @@ EXAMPLE_ENTRY = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=", re.MULTILINE)
 
 # Read by the code but deliberately not in .env.example. Keep the reason next to each name.
 NOT_SETTINGS = {
-    # the system search path, passed on to the `sort` program by czds.py; not a CyberCheck setting
+    # the system search path, passed on to the `sort` program by czds.py; not a LookalikeLog setting
     "PATH",
     # test-only: the integration tests set it to "" to prove the code is right outside UTC (db.py says so)
-    "CYBERCHECK_DB_OPTIONS",
+    "LOOKALIKELOG_DB_OPTIONS",
+    # the old name of LOOKALIKELOG_DATA_DIR, still read so existing .env files keep working
+    "CYBERCHECK_DATA_DIR",
 }
 
 
@@ -95,9 +97,9 @@ def settings_in_source(source: str) -> set[str]:
 
 
 def settings_in_code() -> dict[str, list[str]]:
-    """{setting name: [files that read it]} for every module under cybercheck/."""
+    """{setting name: [files that read it]} for every module under lookalikelog/."""
     found: dict[str, list[str]] = {}
-    for path in sorted((ROOT / "cybercheck").rglob("*.py")):
+    for path in sorted((ROOT / "lookalikelog").rglob("*.py")):
         for name in settings_in_source(path.read_text(encoding="utf-8")):
             found.setdefault(name, []).append(path.relative_to(ROOT).as_posix())
     return found
@@ -119,7 +121,7 @@ def test_every_setting_read_in_code_is_in_env_example():
 def test_not_settings_are_still_read_somewhere():
     """An exemption for a name the code no longer reads is dead weight: remove it."""
     unused = NOT_SETTINGS - set(settings_in_code())
-    assert not unused, f"no longer read in cybercheck/, remove from NOT_SETTINGS: {sorted(unused)}"
+    assert not unused, f"no longer read in lookalikelog/, remove from NOT_SETTINGS: {sorted(unused)}"
 
 
 def test_scanner_finds_each_way_of_reading_a_setting():
@@ -155,6 +157,14 @@ def load(env=None):
     assert settings_in_source(source) == {
         "DIRECT_GET", "DIRECT_GETENV", "DIRECT_INDEX", "THROUGH_HELPER", "THROUGH_HELPER_CHAIN",
         "THROUGH_NESTED_HELPER", "THROUGH_ENV_MAPPING"}
+
+
+def test_no_comment_behind_an_empty_setting():
+    """Docker Compose skips the spaces after "=", so in `NAME=   # text` the value of NAME is "# text": a secret
+    nobody filled in would have a public value. Comments for empty settings go on their own line."""
+    for name in (".env.example", "vpn.env.example"):
+        bad = re.findall(r"^#?[ \t]*([A-Z][A-Z0-9_]*)=[ \t]+#", (ROOT / name).read_text(encoding="utf-8"), re.MULTILINE)
+        assert not bad, f"{name}: move the comment above {bad}"
 
 
 def test_example_entries_are_parsed_set_or_commented():

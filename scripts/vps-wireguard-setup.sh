@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# CyberCheck: turn a fresh Ubuntu 24.04 VPS (any provider with an Australian region, e.g. an Oracle Cloud
+# LookalikeLog: turn a fresh Ubuntu 24.04 VPS (any provider with an Australian region, e.g. an Oracle Cloud
 # Always Free instance in Sydney or Melbourne) into the fetcher's VPN exit.
 #
-# Run FROM the CyberCheck host (never paste it into the VPS by hand):
+# Run FROM the LookalikeLog host (never paste it into the VPS by hand):
 #     ssh -i ~/.ssh/<your-vps-key> <user>@<VPS_IP> 'sudo bash -s' < scripts/vps-wireguard-setup.sh
 #
 # What it does on the VPS:
-#   - installs WireGuard and nftables; wg0 = 10.13.13.1/24 on UDP 51820, one peer (the CyberCheck fetcher, 10.13.13.2)
+#   - installs WireGuard and nftables; wg0 = 10.13.13.1/24 on UDP 51820, one peer (the LookalikeLog fetcher, 10.13.13.2)
 #   - forwards ONLY wg0 -> internet, NAT'd. Traffic from the tunnel to private / CGNAT (tailnet) / link-local
 #     (cloud metadata 169.254.169.254) / loopback / multicast addresses is dropped, and so is any NEW
 #     connection from the tunnel to the VPS itself. A phishing page can reach the internet, nothing else.
-#   - no IPv6 forwarding; SSH (key only) and UDP 51820 are the only inbound ports
+#   - no IPv6 forwarding; SSH (its settings are left as they are) and UDP 51820 are the only inbound ports
 #   - replaces any image iptables rules (Oracle's Ubuntu images REJECT all forwarding) with this nftables ruleset
 # Idempotent: re-running keeps the existing keys.
 #
@@ -42,14 +42,14 @@ ListenPort = 51820
 PrivateKey = $(cat server.key)
 
 [Peer]
-# CyberCheck fetcher (gluetun)
+# LookalikeLog fetcher (gluetun)
 PublicKey = $(cat peer.pub)
 PresharedKey = $(cat peer.psk)
 AllowedIPs = 10.13.13.2/32
 EOF
 
 # forwarding: IPv4 only
-cat > /etc/sysctl.d/90-cybercheck-wg.conf <<'EOF'
+cat > /etc/sysctl.d/90-lookalikelog-wg.conf <<'EOF'
 net.ipv4.ip_forward = 1
 net.ipv6.conf.all.forwarding = 0
 EOF
@@ -69,7 +69,7 @@ rm -f /etc/iptables/rules.v4 /etc/iptables/rules.v6
 
 cat > /etc/nftables.conf <<EOF
 #!/usr/sbin/nft -f
-# CyberCheck VPN exit (scripts/vps-wireguard-setup.sh)
+# LookalikeLog VPN exit (scripts/vps-wireguard-setup.sh)
 flush ruleset
 
 define BLOCKED4 = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,

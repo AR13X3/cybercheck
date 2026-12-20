@@ -5,9 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Proposing a **new reporting channel**? CONTRIBUTING.md lists what we need: links to the channel's own
-        documentation showing it accepts third-party reports, whether it allows automated submissions, and its
-        rate limits and data handling.
+        Proposing a **new reporting channel**?
+        [CONTRIBUTING.md](https://github.com/AR13X3/lookalikelog/blob/main/.github/CONTRIBUTING.md) lists what to
+        include: links to the channel's own documentation showing it accepts third-party reports, whether it
+        allows automated submissions, and its rate limits and data handling.
   - type: textarea
     id: problem
     attributes:
@@ -19,7 +20,7 @@ body:
     id: proposal
     attributes:
       label: Your proposal
-      description: What should CyberCheck do? Mention settings, dashboard pages or reporting channels it would touch.
+      description: What should LookalikeLog do? Mention settings, dashboard pages or reporting channels it would touch.
     validations:
       required: true
   - type: textarea

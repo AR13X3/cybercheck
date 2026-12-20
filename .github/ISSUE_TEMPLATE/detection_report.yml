@@ -1,5 +1,5 @@
 name: False positive or missed phishing
-description: CyberCheck flagged a legitimate site, or missed a phishing site it should have caught.
+description: LookalikeLog flagged a legitimate site, or missed a phishing site it should have caught.
 labels: ["detection"]
 body:
   - type: markdown
@@ -39,7 +39,7 @@ body:
   - type: textarea
     id: score
     attributes:
-      label: What CyberCheck said
+      label: What LookalikeLog said
       description: Score, tier and reasons, from the domain page or `docker compose run --rm --no-deps ingest score <hostname>`. Write "not flagged" if it was not stored.
       render: text
   - type: textarea

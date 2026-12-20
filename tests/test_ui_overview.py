@@ -10,10 +10,10 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from cybercheck import db
-from cybercheck.liveness import LIVE_SQL
-from cybercheck.web import app as app_mod
-from cybercheck.web import common, pages_live
+from lookalikelog import db
+from lookalikelog.liveness import LIVE_SQL
+from lookalikelog.web import app as app_mod
+from lookalikelog.web import common, pages_live
 
 LOCAL = "http://127.0.0.1:8430"
 NOW = datetime(2026, 11, 16, 14, 30, 20, tzinfo=timezone.utc)
@@ -437,7 +437,7 @@ def test_overview_renders_every_section(conn):
     assert r.headers["content-security-policy"] == app_mod.CSP
     html = r.text
     b = body(html)
-    assert "<title>CyberCheck · Overview</title>" in html
+    assert "<title>LookalikeLog · Overview</title>" in html
     assert re.search(r'<link rel="stylesheet" href="/static/overview\.css\?v=[0-9a-f]{10}">', html)
     assert re.search(r'<script src="/static/overview\.js\?v=[0-9a-f]{10}" defer></script>', html)
     # the sidebar marks Overview as the current page

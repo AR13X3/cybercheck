@@ -1,9 +1,9 @@
-"""Integration: the Telegram bot (cybercheck/bot.py) and the CZDS job (cybercheck/czds.py, cybercheck/jobs/czds.py)
+"""Integration: the Telegram bot (lookalikelog/bot.py) and the CZDS job (lookalikelog/czds.py, lookalikelog/jobs/czds.py)
 against a real Postgres 17 (tests/integration/conftest.py).
 
 Every network boundary is stubbed, the database is real:
 - Telegram: the real TelegramAPI client on an httpx.MockTransport (getMe, getUpdates, sendMessage).
-- AI: the real cybercheck.ai client and budget code on the real Anthropic SDK over an httpx2.MockTransport that
+- AI: the real lookalikelog.ai client and budget code on the real Anthropic SDK over an httpx2.MockTransport that
   answers like the Messages API (structured JSON text plus usage numbers), so ai_calls rows are real.
 - CZDS: an httpx.MockTransport playing account-api (login), czds-api (links) and czds-download-api (HEAD/GET of
   gzipped zone files). The clock of the czds module is fake so a run can span several days.
@@ -29,13 +29,13 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from cybercheck import bot, config, czds, db
-from cybercheck.ai import budget as ai_budget
-from cybercheck.ai import client as ai_client
-from cybercheck.jobs import czds as czds_job
-from cybercheck.scoring import default_watchlist
-from cybercheck.store import store_hit
-from cybercheck.worker import JobContext
+from lookalikelog import bot, config, czds, db
+from lookalikelog.ai import budget as ai_budget
+from lookalikelog.ai import client as ai_client
+from lookalikelog.jobs import czds as czds_job
+from lookalikelog.scoring import default_watchlist
+from lookalikelog.store import store_hit
+from lookalikelog.worker import JobContext
 
 UTC = timezone.utc
 H = timedelta(hours=1)
@@ -104,7 +104,7 @@ WL = default_watchlist()
 
 
 def ct_store(host: str, **kw) -> int:
-    """A domain found by CT ingest (cybercheck.store.store_hit, source 'ct')."""
+    """A domain found by CT ingest (lookalikelog.store.store_hit, source 'ct')."""
     hit = WL.score_hostname(host)
     assert hit is not None, host
 
@@ -132,7 +132,7 @@ def chat_row(chat_id: int) -> dict | None:
 
 
 def dashboard_set_chat(chat_id: int, status: str, who: str = "reviewer@tailnet") -> None:
-    """What the dashboard's POST /bot/chat/{id}/status writes (cybercheck/web/pages_bot.py)."""
+    """What the dashboard's POST /bot/chat/{id}/status writes (lookalikelog/web/pages_bot.py)."""
     run_sql("INSERT INTO bot_chats (chat_id, status, status_changed_at, status_by) VALUES (%s, %s, now(), %s) "
             "ON CONFLICT (chat_id) DO UPDATE SET status = EXCLUDED.status, status_changed_at = now(), "
             "status_by = EXCLUDED.status_by", chat_id, status, who)
@@ -167,8 +167,8 @@ class Telegram:
         body = json.loads(request.content or b"{}")
         if method == "getMe":
             return httpx.Response(200, json={"ok": True, "result": {"id": 123456789, "is_bot": True,
-                                                                    "first_name": "CyberCheck",
-                                                                    "username": "CyberCheckTestBot"}})
+                                                                    "first_name": "LookalikeLog",
+                                                                    "username": "LookalikeLogTestBot"}})
         if method == "getUpdates":
             self.polls.append(body)
             return httpx.Response(200, json={"ok": True, "result": self.updates.pop(0) if self.updates else []})
@@ -193,7 +193,7 @@ async def make_bot(tg: Telegram, **kw):
         kw.setdefault("ai_limit", 5)
         kw.setdefault("ai_on", False)
         b = bot.Bot(bot.TelegramAPI(tg.TOKEN, http), **kw)     # real db_repo, real default watchlist
-        b.username = "CyberCheckTestBot"
+        b.username = "LookalikeLogTestBot"
         yield b
 
 
@@ -221,7 +221,7 @@ SCAM = ("CommBank: your NetBank access has been suspended due to unusual activit
 
 
 # ---------------------------------------------------------------------------------------------------
-# fake Anthropic Messages API (the real SDK and the real cybercheck.ai client talk to it)
+# fake Anthropic Messages API (the real SDK and the real lookalikelog.ai client talk to it)
 # ---------------------------------------------------------------------------------------------------
 
 class FakeClaude:
@@ -448,7 +448,7 @@ def test_bot_daily_limit_commands_and_quiet_cases():
                               (4, "linkt-toll-pay.top")):
                 await b.handle_update(update(uid, 5301, f"Please check {host} for me"))
             await b.handle_update(update(5, 5301, "/help", forwarded=False))
-            await b.handle_update(update(6, 5301, "/privacy@CyberCheckTestBot", forwarded=False))
+            await b.handle_update(update(6, 5301, "/privacy@LookalikeLogTestBot", forwarded=False))
             await b.handle_update(update(7, 5301, "/whatever", forwarded=False))
             await b.handle_update(update(8, 5301, "/help@SomeOtherBot", forwarded=False))
             await b.handle_update(update(9, -1005302, "no links in this group message at all, just chatting",
@@ -623,7 +623,7 @@ def test_bot_poll_loop_offsets_status_and_retention_clean_up():
             await b.wait_until_ready()
             assert b.offset is None
             await b.identify()
-            assert b.username == "CyberCheckTestBot"
+            assert b.username == "LookalikeLogTestBot"
             tg.updates = [[update(700, 5601, "check commbank-login.top"), "junk", {"update_id": "x"},
                            {"update_id": 701, "message": {"chat": "broken"}},
                            update(702, 5601, "/help", forwarded=False)]]
@@ -655,7 +655,7 @@ def test_bot_poll_loop_offsets_status_and_retention_clean_up():
 
     async def housekeeping():
         async with make_bot(tg, allowed_chats=[5603, -1001987654321, 7012345678]) as b:   # int4 and int8 ids
-            b.username = "CyberCheckTestBot"
+            b.username = "LookalikeLogTestBot"
             b.stats["updates"] = 3
             await b._housekeeping(ok=True)
             first = await _kv("bot:status")
@@ -667,7 +667,7 @@ def test_bot_poll_loop_offsets_status_and_retention_clean_up():
             return first, kept, again
     first, kept, again = arun(housekeeping())
     assert 5602 not in kept and {5601, 5603, 5604, 5605, 5606} <= kept     # 5603 is env-allowed
-    assert first["ok"] is True and first["username"] == "CyberCheckTestBot" and first["updates"] == 3
+    assert first["ok"] is True and first["username"] == "LookalikeLogTestBot" and first["updates"] == 3
     status = one("SELECT value FROM kv WHERE key = 'bot:status'")["value"]
     assert status["ok"] is False and status["error"] == "getUpdates failed: 502 Bad Gateway"
     msgs = q("SELECT chat_id, domains FROM bot_messages ORDER BY id")
@@ -817,7 +817,7 @@ class CzdsServer:
 
 
 class CzdsJob:
-    """Drives the real job entry point (cybercheck.jobs.czds.run) on a fake clock against the fake CZDS."""
+    """Drives the real job entry point (lookalikelog.jobs.czds.run) on a fake clock against the fake CZDS."""
 
     def __init__(self, monkeypatch, tlds: str = "top,xyz,онлайн"):
         monkeypatch.setenv("CZDS_USERNAME", "it-user@example.org")
@@ -840,7 +840,7 @@ class CzdsJob:
         monkeypatch.setattr(czds, "make_http", lambda: httpx.AsyncClient(
             transport=httpx.MockTransport(self.server.handler), headers={"User-Agent": czds.USER_AGENT},
             follow_redirects=False))
-        self.ctx = JobContext(settings=config.settings(), log=logging.getLogger("cybercheck.job.czds"))
+        self.ctx = JobContext(settings=config.settings(), log=logging.getLogger("lookalikelog.job.czds"))
         self.data = config.settings().data_dir / "czds"
 
     def run(self, at: datetime) -> dict:
@@ -1169,7 +1169,7 @@ def test_czds_two_runs_at_once_only_one_works(monkeypatch):
     j = CzdsJob(monkeypatch, tlds="top")
     j.server.zones["top"] = (zone_gz("top", ["alpha", "commbank-login"], 3), "Mon")
     j.now = j.d1 + 7 * H
-    other = JobContext(settings=j.ctx.settings, log=logging.getLogger("cybercheck.job.czds"))
+    other = JobContext(settings=j.ctx.settings, log=logging.getLogger("lookalikelog.job.czds"))
 
     async def both():
         return await asyncio.gather(czds_job.run(j.ctx), czds_job.run(other))
@@ -1256,7 +1256,7 @@ def test_czds_24h_rule_holds_across_a_dst_change_in_the_session_timezone(monkeyp
     """psycopg returns timestamptz values in the session's time zone (a ZoneInfo). In a DST zone, adding MIN_GAP to a
     stored last_download is wall-clock arithmetic: across Sydney's October change that is 23 h 05 m of real time,
     which would break CZDS T&C s1.8 (one GET per zone per 24 h)."""
-    monkeypatch.setenv("CYBERCHECK_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
+    monkeypatch.setenv("LOOKALIKELOG_DB_OPTIONS", "")      # turn off db.py's UTC pin: prove the code holds without it
     monkeypatch.setenv("PGTZ", "Australia/Sydney")              # libpq: session TimeZone for every connection
     j = CzdsJob(monkeypatch, tlds="top")
     s = j.server
@@ -1375,7 +1375,7 @@ def test_bot_waits_for_the_database_and_the_tables_then_reads_the_saved_offset(i
     try:
         async def go():
             async with make_bot(tg, repo_factory=repo_factory) as b:
-                with caplog.at_level(logging.WARNING, logger="cybercheck.bot"):
+                with caplog.at_level(logging.WARNING, logger="lookalikelog.bot"):
                     await b.wait_until_ready()
                 return b.offset
         assert arun(go()) == 424242
@@ -1385,7 +1385,7 @@ def test_bot_waits_for_the_database_and_the_tables_then_reads_the_saved_offset(i
     assert sleeps == [60, 60, 60] and len(attempts) == 4
     waits = [r.getMessage() for r in caplog.records if r.getMessage().startswith("bot waiting")]
     assert waits == ["bot waiting: database not reachable (OperationalError)",
-                     "bot waiting: bot tables are missing: run `python -m cybercheck migrate`"]
+                     "bot waiting: bot tables are missing: run `python -m lookalikelog migrate`"]
 
 
 def _day(base: datetime, n: int) -> datetime:
